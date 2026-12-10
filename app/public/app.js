@@ -1,0 +1,646 @@
+// levitaes dashboard — OLED black SPA with vim navigation.
+// keys: gg G h j k l, counts (3j / 10k), Enter=open, Esc=back,
+//       / search (highlight + jump to first match, n/N cycles matches), : commands, f favorite, a add, e edit note, x delete (y/n confirm)
+const VIEW_KEYS = ["favorites", "explore", "tags", "notes", "reading", "archive"];
+const VIEW_LABELS = { favorites: "links", explore: "all", notes: "notes", tags: "tags", reading: "reading", archive: "archive" };
+
+const state = {
+  data: null,          // {user, links, notes, reading, archive}
+  view: "favorites",
+  idx: 0,
+  count: "",
+  gPending: false,
+  filter: "",
+  tag: null,          // selected tag when browsing a tag's links
+  stack: [],
+  prompt: null,        // {mode:'search'|'cmd'}
+  confirm: null,       // {label, run}
+  note: null,
+  msg: "",
+  form: null,
+  insert: null,        // {id, title, tags, initialBody} while the note body is being edited in place
+};
+
+const $ = (id) => document.getElementById(id);
+const main = $("main");
+
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("unauthorized"); }
+  return r.json();
+};
+
+function flash(msg) {
+  state.msg = msg;
+  render();
+  setTimeout(() => { if (state.msg === msg) { state.msg = ""; render(); } }, 2500);
+}
+
+const hay = (it) => ((it.name || it.title || "") + " " + (it.url || "") + " " + (it.description || it.body || "") + " " + (it.tags || "")).toLowerCase();
+const linkTags = (l) => (l.tags || "").split(",").map(t => t.trim().toLowerCase()).filter(Boolean);
+
+function items(view) {
+  const d = state.data;
+  if (view === "favorites") return d.links.filter(l => l.favorite).map(l => ({ kind: "link", ...l }));
+  if (view === "explore") return d.links.filter(l => !l.favorite).map(l => ({ kind: "link", ...l }));
+  if (view === "notes") return d.notes.map(n => ({ kind: "note", ...n }));
+  if (view === "tags") {
+    const all = [...d.links.map(l => ({ kind: "link", ...l })), ...d.notes.map(n => ({ kind: "note", ...n }))];
+    const pinnedFirst = (its) => its.sort((a, b) => ((b.kind === "note" && b.pinned) ? 1 : 0) - ((a.kind === "note" && a.pinned) ? 1 : 0));
+    if (state.tag) {
+      // reserved folder: notes without any tag
+      if (state.tag.toLowerCase() === "untagged")
+        return pinnedFirst(all.filter(it => it.kind === "note" && linkTags(it).length === 0));
+      // pinned notes float to the top of their folder (stable sort keeps the rest in place)
+      return pinnedFirst(all.filter(it => linkTags(it).includes(state.tag.toLowerCase())));
+    }
+    const counts = {};
+    for (const it of all) for (const t of linkTags(it)) counts[t] = (counts[t] || 0) + 1;
+    const folders = new Set([...(d.tags || []).map(t => t.toLowerCase()), ...Object.keys(counts)]);
+    const list = [...folders].sort().map(t => ({ kind: "tag", name: t, count: counts[t] || 0 }));
+    const nUntagged = d.notes.filter(n => linkTags(n).length === 0).length;
+    if (nUntagged) list.unshift({ kind: "tag", name: "untagged", count: nUntagged, untagged: true });
+    return list;
+  }
+  if (view === "reading") return d.reading.map(r => ({ kind: "read", ...r }));
+  return d.archive.map(r => ({ kind: "read", archived: true, ...r }));
+}
+
+function matchIdx(list) {
+  if (!state.filter) return list.map((_, i) => i);
+  const f = state.filter.toLowerCase();
+  return list.map((it, i) => [it, i]).filter(([it]) => hay(it).includes(f)).map(([, i]) => i);
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// note bodies are rendered by markdownParser.js (loaded before this file);
+// md() escapes HTML and linkifies bare URLs — see markdownParser.js for the subset it supports.
+
+function render() {
+  if (!state.data) return;
+  $("views").innerHTML = VIEW_KEYS.map((v, i) =>
+    (i === 2 || i === 4 ? `<span class="sep">│</span>` : "") +   // groups: links all │ tags notes │ reading archive
+    `<span data-v="${v}" class="${v === state.view ? "on" : ""}">${VIEW_LABELS[v]}</span>`).join("");
+  document.querySelectorAll("#views span").forEach(s =>
+    s.onclick = () => { setView(s.dataset.v); render(); });
+  $("user").textContent = `${state.data.user} ${state.data.session_days}d`;
+
+  if (state.note) {
+    const imgs = (state.note.images || []).map(im =>
+      `<a href="/api/img/${im.id}" target="_blank" rel="noopener"><img class="note-img" src="/api/img/${im.id}" loading="lazy" alt=""></a>`).join("");
+    // insert mode: the body becomes an editable textarea in place; title & images stay read-only
+    const body = state.insert
+      ? `<textarea id="ins-body" class="note-body" spellcheck="false"></textarea>`
+      : `<div class="note-body">${md(state.note.body)}</div>`;
+    main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2>${body}${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
+    const t = $("ins-body");
+    if (t) { t.value = state.insert.initialBody; t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  } else {
+    const list = items(state.view);
+    const ms = new Set(matchIdx(list));
+    state.idx = Math.max(0, Math.min(state.idx, Math.max(0, list.length - 1)));
+    main.innerHTML = list.length === 0
+      ? `<div class="row"><span class="desc">(empty)</span></div>`
+      : list.map((it, i) => {
+          let mark = "", name = "", url = "", desc = "";
+          if (it.kind === "tag") {
+            mark = "#";
+            name = "#" + it.name;
+            desc = it.untagged ? `${it.count} note${it.count === 1 ? "" : "s"} without a tag` : `${it.count} link${it.count === 1 ? "" : "s"}`;
+          } else if (it.kind === "link") {
+            mark = it.favorite ? "★" : " ";
+            name = it.name; url = it.url; desc = it.description;
+          } else if (it.kind === "note") {
+            mark = it.pinned ? "★" : " ";
+            name = it.title; desc = (it.body || "").split("\n")[0];
+          } else {
+            mark = it.archived ? "✕" : "◷";
+            name = it.title; url = it.url;
+            desc = it.archived
+              ? `archived ${Math.round((Date.now() - it.archived_at) / 86400000)}d ago`
+              : `${it.days_left}d left, auto-archive at 0`;
+          }
+          const hl = state.filter && ms.has(i) ? ' class="hl"' : "";
+          const ln = i === state.idx ? "0" : String(Math.abs(i - state.idx));
+          return `<div class="row ${i === state.idx ? "sel" : ""}" data-i="${i}">
+            <span class="ln">${ln}</span>
+            <span class="mark">${mark}</span>
+            <span class="name"${hl}>${esc(name)}</span>
+            <span class="url">${esc(url)}</span>
+            <span class="desc">${esc(desc)}</span></div>`;
+        }).join("");
+    main.querySelectorAll(".row").forEach(r =>
+      r.onclick = () => { state.idx = +r.dataset.i; activate(); });
+    const sel = main.querySelector(".row.sel");
+    if (sel) sel.scrollIntoView({ block: "nearest" });
+  }
+
+  const list = items(state.view);
+  const nMatch = state.filter ? matchIdx(list).length : list.length;
+  const viewName = VIEW_LABELS[state.view] + (state.view === "tags" && state.tag ? " / #" + state.tag : "");
+  $("s-left").textContent = `${viewName}${state.filter ? " /" + state.filter : ""} ${list.length} items${state.filter ? ` ${nMatch} matches` : ""} #${state.idx + 1}`;
+  $("s-mid").textContent = state.count || (state.gPending ? "g" : "");
+  $("s-msg").textContent = state.confirm ? state.confirm.label : state.msg;
+  // "f fav" only where favoriting exists: links (links/all) and notes — not folders, not reading
+  const canFav = state.view === "favorites" || state.view === "explore" || state.view === "notes" || (state.view === "tags" && !!state.tag);
+  const cur = state.note || list[state.idx];
+  const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
+  $("s-right").textContent = state.insert
+    ? "esc save & close"
+    : `esc back | / search | : cmd${canFav ? " | f fav" : ""}${canIns ? " | i insert" : ""} | a add | e edit | x del`;
+  $("prompt").hidden = !state.prompt;
+  $("form").hidden = !state.form;
+}
+
+async function activate() {
+  const it = items(state.view)[state.idx];
+  if (!it) return;
+  if (it.kind === "link" || it.kind === "read") {
+    location.href = it.url;   // same tab, like a normal link
+  } else if (it.kind === "note") {
+    state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
+    state.note = it;
+  } else if (it.kind === "tag") {
+    state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
+    state.tag = it.name;
+    state.idx = 0;
+  }
+  render();
+}
+
+// :command history — persisted in localStorage, cycled with ↑/↓ while the command prompt is open
+const cmdHist = (() => { try { return JSON.parse(localStorage.getItem("cmdhist") || "[]"); } catch { return []; } })();
+let histPos = 0;
+
+function openPrompt(mode) {
+  state.prompt = { mode };
+  histPos = cmdHist.length;   // start below history: ↑ recalls the last command
+  $("pchar").textContent = mode === "search" ? "/" : mode === "tag" ? "+" : ":";
+  const inp = $("pinput");
+  inp.value = mode === "search" ? state.filter : "";
+  render();
+  inp.focus();
+}
+
+function closePrompt(commit) {
+  const inp = $("pinput"), mode = state.prompt.mode;
+  if (commit) {
+    if (mode === "search") {
+      state.filter = inp.value.trim();
+      const ms = matchIdx(items(state.view));
+      state.idx = ms.length ? ms[0] : 0;
+      flash(state.filter ? (ms.length ? `${ms.length} match(es) — n/N to jump` : "no matches") : "filter cleared");
+    } else if (mode === "tag") {
+      const name = inp.value.trim();
+      if (name) {
+        api("/api/tags", { method: "POST", body: { name } }).then(async () => {
+          await reload();   // stay in the folder list so the new tag is visible right away
+          render();
+        });
+        flash("folder #" + name);
+      }
+    } else {
+      const c = inp.value.trim();
+      if (c && cmdHist[cmdHist.length - 1] !== c) {   // consecutive duplicates aren't re-stored
+        cmdHist.push(c);
+        if (cmdHist.length > 50) cmdHist.shift();
+        try { localStorage.setItem("cmdhist", JSON.stringify(cmdHist)); } catch {}
+      }
+      runCmd(c);
+    }
+  }
+  state.prompt = null;
+  render();
+}
+
+// ---- themes: listed in :help, applied with :theme <name>, persisted in localStorage ----
+const THEMES = {
+  default: { bg: "#000000", fg: "#ebdbb2", dim: "#928374", accent: "#fe8019", line: "#3c3836", code: "#32302e", seldim: "#555555" },
+  nier:    { bg: "#dcd8c0", fg: "#454138", dim: "#8a8471", accent: "#7d3529", line: "#c3bdab", code: "#ccc7b1", seldim: "#a29c87" },
+  nord:    { bg: "#2e3440", fg: "#d8dee9", dim: "#616e88", accent: "#88c0d0", line: "#3b4252", code: "#333b47", seldim: "#4c566a" },
+  gruvbox: { bg: "#282828", fg: "#ebdbb2", dim: "#928374", accent: "#fe8019", line: "#3c3836", code: "#32302e", seldim: "#555555" },
+  alon:    { bg: "#f3b6b1", fg: "#503931", dim: "#7c674a", accent: "#c84b6d", line: "#ecc5bd", code: "#f5d2cb", seldim: "#d9a9a3" },
+};
+
+function applyTheme(name) {
+  const t = THEMES[name];
+  if (!t) return;
+  const r = document.documentElement.style;
+  r.setProperty("--bg", t.bg);
+  r.setProperty("--fg", t.fg);
+  r.setProperty("--sel-bg", t.fg);   // selection inverts: fg background...
+  r.setProperty("--sel-fg", t.bg);   // ...bg text
+  r.setProperty("--dim", t.dim);
+  r.setProperty("--accent", t.accent);
+  r.setProperty("--line", t.line);
+  r.setProperty("--code-bg", t.code);
+  r.setProperty("--sel-dim", t.seldim);   // url/desc on the selected row, readable on the inverted bar
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", t.bg);   // browser chrome follows the theme
+  try { localStorage.setItem("theme", name); } catch {}
+}
+
+function runCmd(c) {
+  const [cmd, ...rest] = c.toLowerCase().split(/\s+/);
+  const arg = rest.join(" ");
+  if (cmd === "theme" && THEMES[arg]) {
+    applyTheme(arg);
+    flash("theme: " + arg);
+  } else if (cmd === "theme") {
+    flash("no such theme: " + arg);
+  } else if (cmd === "logout") {
+    api("/api/logout", { method: "POST" }).then(() => location.reload());
+  } else if (cmd === "help") {
+    flash(":theme " + Object.keys(THEMES).join("|") + "  :logout");
+  } else if (cmd) flash("unknown command: " + cmd);
+  render();
+}
+
+function setView(v) { state.view = v; state.idx = 0; state.note = null; state.tag = null; state.stack = []; }
+
+// ---- insert mode: edit the note body in place, inside the note view ----
+function openInsert(it) {
+  state.insert = { id: it.id, title: it.title, tags: it.tags || "", initialBody: it.body || "" };
+  render();
+}
+
+async function closeInsert(save) {
+  const ins = state.insert;
+  const body = $("ins-body").value;
+  state.insert = null;
+  render();
+  if (save && ins) {
+    const cur = state.data.notes.find(n => n.id === ins.id);
+    if (!cur) return;
+    await api(`/api/notes/${ins.id}`, { method: "PUT", body: { title: cur.title, body, tags: cur.tags } });
+    await reload();
+    if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
+    flash("note saved");
+  }
+}
+
+// ---- add/edit form (a = add, e = edit) ----
+function openForm(item) {
+  const kind = item ? item.kind
+    : state.view === "notes" || (state.view === "tags" && !!state.tag) ? "note"
+    : state.view === "reading" || state.view === "archive" ? "read"
+    : "link";
+  const archived = item ? !!item.archived : state.view === "archive";
+  state.form = {
+    kind,
+    editId: item ? item.id : null,
+    favorite: item ? !!item.favorite : state.view === "favorites",
+    archived,   // read items: target the archive instead of the reading list
+    queue: [],
+  };
+  $("f-title").textContent = item
+    ? `edit ${kind === "read" ? (archived ? "archived item" : "reading item") : kind}`
+    : kind === "note" ? "new note" : kind === "read" ? (archived ? "add to archive" : "add to reading") : "add link";
+  $("f-fields").innerHTML = kind === "note"
+    ? `<label>title</label><input id="f-0" value="${esc(item ? item.title : "")}">
+       <label>body</label><textarea id="f-1">${esc(item ? item.body : "")}</textarea>
+       <label>tags (comma separated)</label><input id="f-3" value="${esc(item ? item.tags : (state.view === "tags" && state.tag && state.tag.toLowerCase() !== "untagged" ? state.tag : ""))}">
+       <label>images</label>
+       <div id="f-imgs">${item && item.images ? item.images.map(im => `<span class="fimg" data-id="${im.id}"><img src="/api/img/${im.id}"><button type="button" data-del="${im.id}">✕</button></span>`).join("") : ""}</div>
+       <div id="dropzone">drop images or image links here  png/jpg/gif/webp  max 5MB<button type="button" id="f-addimg">+ add image</button></div>
+       <input id="f-img" type="file" accept="image/*" multiple hidden>
+       <div id="f-queue"></div>`
+    : kind === "read"
+    ? `<label>url</label><input id="f-0" value="${esc(item ? item.url : "")}" placeholder="https://…">` +
+      (item ? `<label>title</label><input id="f-1" value="${esc(item.title)}">` : "")
+    : `<label>name</label><input id="f-0" value="${esc(item ? item.name : "")}">
+       <label>url</label><input id="f-1" value="${esc(item ? item.url : "")}" placeholder="https://…">
+       <label>description</label><textarea id="f-2">${esc(item ? item.description : "")}</textarea>`;
+  render();
+  document.querySelectorAll("#f-fields [data-del]").forEach(b =>
+    b.onclick = async () => { await api(`/api/note-images/${b.dataset.del}`, { method: "DELETE" }); b.closest(".fimg").remove(); });
+  const dz = $("dropzone"), inp = $("f-img");
+  if (dz && inp && kind === "note") {
+    $("f-addimg").onclick = () => inp.click();
+    inp.onchange = () => { addFiles(inp.files); inp.value = ""; };
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("over"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault(); dz.classList.remove("over");
+      // dragged link (e.g. an image URL) instead of a file
+      const link = (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "").trim();
+      if (!e.dataTransfer.files.length && /^https?:\/\//i.test(link)) {
+        state.form.queue.push({ url: link });
+        renderQueue();
+        return;
+      }
+      addFiles(e.dataTransfer.files);
+    });
+    renderQueue();
+  }
+  $("f-0").focus();
+}
+
+function addFiles(fileList) {
+  if (!state.form) return;
+  for (const file of fileList) {
+    if (!file.type.startsWith("image/")) { flash("skipped (not an image): " + file.name); continue; }
+    if (file.size > 5 * 1024 * 1024) { flash("skipped (max 5MB): " + file.name); continue; }
+    state.form.queue.push(file);
+  }
+  renderQueue();
+}
+
+function renderQueue() {
+  const q = $("f-queue");
+  if (!q || !state.form) return;
+  q.innerHTML = state.form.queue.map((file, i) => {
+    const src = file.url ? file.url : URL.createObjectURL(file);
+    const label = file.url ? file.url : file.name;
+    return `<span class="fimg"><img src="${esc(src)}"><button type="button" data-q="${i}">✕</button><span class="qname">${esc(label)}</span></span>`;
+  }).join("");
+  q.querySelectorAll("[data-q]").forEach(b =>
+    b.onclick = () => { state.form.queue.splice(+b.dataset.q, 1); renderQueue(); });
+}
+
+async function saveForm() {
+  const f = state.form;
+  if (!f) return;
+  if (f.kind === "read") {
+    const url = $("f-0").value.trim();
+    if (!url) return flash("url required");
+    if (f.editId) {
+      const body = { url };
+      if ($("f-1")) body.title = $("f-1").value.trim();
+      await api(f.archived ? `/api/archive/${f.editId}` : `/api/reading/${f.editId}`, { method: "PUT", body });
+      flash(f.archived ? "archived item updated" : "reading item updated");
+    } else {
+      await api(f.archived ? "/api/archive" : "/api/reading", { method: "POST", body: { url } });
+      flash(f.archived ? "added to archive" : "added to reading (30d)");
+    }
+  } else if (f.kind === "note") {
+    const title = $("f-0").value.trim();
+    if (!title) return flash("title required");
+    const body = $("f-1").value;
+    const tags = $("f-3") ? $("f-3").value : "";
+    let noteId = f.editId;
+    if (f.editId) await api(`/api/notes/${f.editId}`, { method: "PUT", body: { title, body, tags } });
+    else { const r = await api("/api/notes", { method: "POST", body: { title, body, tags } }); noteId = r.id; }
+    let uploaded = 0;
+    for (const file of (f.queue || [])) {
+      let r;
+      if (file.url) {
+        r = await fetch(`/api/notes/${noteId}/images/from-url`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: file.url }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("file", file);
+        r = await fetch(`/api/notes/${noteId}/images`, { method: "POST", body: fd });
+      }
+      if (r.ok) uploaded++;
+      else flash("failed: " + (file.url || file.name));
+    }
+    flash(f.editId ? "note updated" : "note saved" + (uploaded ? ` + ${uploaded} image(s)` : ""));
+  } else {
+    const name = $("f-0").value.trim(), url = $("f-1").value.trim();
+    if (!name || !url) return flash("name + url required");
+    const body = { name, url, description: $("f-2").value, favorite: f.favorite };
+    if (f.editId) { await api(`/api/links/${f.editId}`, { method: "PUT", body }); flash("link updated"); }
+    else { await api("/api/links", { method: "POST", body }); flash("link added"); }
+  }
+  state.form = null;
+  await reload();
+  if (state.note) {
+    const upd = state.data.notes.find(n => n.id === state.note.id);
+    if (upd) state.note = { kind: "note", ...upd }; else { state.note = null; if (state.stack.length) state.stack.pop(); }
+  }
+  render();
+}
+
+async function reload() {
+  state.data = await api("/api/data");
+  render();
+}
+
+// ---- key handling ----
+document.addEventListener("keydown", async (e) => {
+  if (state.prompt) {
+    if (e.key === "Enter") { e.preventDefault(); closePrompt(true); }
+    else if (e.key === "Escape") { e.preventDefault(); closePrompt(false); }
+    return;
+  }
+  if (state.form) {
+    if (e.key === "Escape") { e.preventDefault(); state.form = null; render(); }
+    // enter submits from any field; validation lives in saveForm (title / url / name+url).
+    // shift+enter in a textarea still inserts a newline; enter on a button clicks it natively.
+    else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && !(e.shiftKey && e.target.tagName === "TEXTAREA")) {
+      e.preventDefault();
+      saveForm();
+    }
+    return;
+  }
+  if (state.insert) {
+    // fullscreen body editor: every key types into the textarea; esc (or ctrl/⌘+enter) saves & closes
+    if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeInsert(true); }
+    return;
+  }
+  if (state.confirm) {
+    if (e.key === "y") { const c = state.confirm; state.confirm = null; await c.run(); }
+    else if (e.key === "n" || e.key === "Escape") { state.confirm = null; flash("cancelled"); }
+    e.preventDefault(); render(); return;
+  }
+  if (!state.data) return;
+  // vim-style half-viewport jumps: ctrl+d down, ctrl+u up — no macOS Firefox collision
+  // (ctrl+d/ctrl+u are unbound there; both are preventDefault-able anyway)
+  if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "d" || e.key === "u")) {
+    e.preventDefault();
+    const down = e.key === "d";
+    if (state.note) {
+      // reading a note: jump the note content by half the viewport
+      main.scrollBy({ top: (down ? 1 : -1) * main.clientHeight / 2 });
+      return;
+    }
+    const list0 = items(state.view);
+    const row = main.querySelector(".row");
+    const step = Math.max(1, Math.round((main.clientHeight || 600) / (((row && row.offsetHeight) || 30) * 2)));
+    state.idx = down ? Math.min(list0.length - 1, state.idx + step) : Math.max(0, state.idx - step);
+    state.count = ""; state.gPending = false;
+    render();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof Element && e.target.closest("a")) return; // focused link: let the browser handle Enter natively
+  const k = e.key;
+  const list = items(state.view);
+  const n = () => parseInt(state.count, 10) || 1;
+
+  if (/^[0-9]$/.test(k)) {
+    if (k !== "0" || state.count !== "") state.count += k;
+    e.preventDefault(); render(); return;
+  }
+
+  // while inspecting a note, j/k step through the notes in the list, g/G jump to first/last
+  if (state.note && ["j", "k", "ArrowDown", "ArrowUp", "g", "G"].includes(k)) {
+    const ni = list.map((it, i) => [it, i]).filter(([it]) => it.kind === "note");
+    if (ni.length) {
+      let pos = ni.findIndex(([it]) => it.id === state.note.id);
+      if (pos < 0) pos = 0;
+      if (k === "j" || k === "ArrowDown") pos = Math.min(ni.length - 1, pos + n());
+      else if (k === "k" || k === "ArrowUp") pos = Math.max(0, pos - n());
+      else if (k === "G") pos = state.count ? Math.min(ni.length - 1, n() - 1) : ni.length - 1;
+      else if (k === "g") {
+        if (!state.gPending) { state.gPending = true; e.preventDefault(); render(); return; }
+        pos = state.count ? Math.min(ni.length - 1, n() - 1) : 0;
+      }
+      state.gPending = false; state.count = "";
+      state.idx = ni[pos][1];
+      state.note = ni[pos][0];
+      if (state.stack.length) state.stack[state.stack.length - 1].idx = state.idx; // esc lands on the note we're viewing
+      e.preventDefault(); render(); return;
+    }
+  }
+
+  let handled = true;
+  switch (k) {
+    case "g":
+      if (state.gPending) { state.idx = state.count ? Math.min(list.length - 1, n() - 1) : 0; state.count = ""; state.gPending = false; }
+      else state.gPending = true;
+      break;
+    case "G": state.idx = state.count ? Math.min(list.length - 1, n() - 1) : list.length - 1; state.count = ""; state.gPending = false; break;
+    case "j": case "ArrowDown": state.idx = Math.min(list.length - 1, state.idx + n()); state.count = ""; state.gPending = false; break;
+    case "k": case "ArrowUp": state.idx = Math.max(0, state.idx - n()); state.count = ""; state.gPending = false; break;
+    case "h": case "ArrowLeft": {
+      const i = VIEW_KEYS.indexOf(state.view);
+      if (i > 0) setView(VIEW_KEYS[i - 1]);   // no wrap: stop at the first page
+      state.count = ""; break;
+    }
+    case "l": case "ArrowRight": {
+      const i = VIEW_KEYS.indexOf(state.view);
+      if (i < VIEW_KEYS.length - 1) setView(VIEW_KEYS[i + 1]);   // no wrap: stop at the last page
+      state.count = ""; break;
+    }
+    case "n": {
+      const ms = matchIdx(list);
+      if (ms.length) { const next = ms.find(i => i > state.idx); state.idx = next === undefined ? ms[0] : next; }
+      state.count = ""; state.gPending = false; break;
+    }
+    case "N": {
+      const ms = matchIdx(list);
+      if (ms.length) { const prev = [...ms].reverse().find(i => i < state.idx); state.idx = prev === undefined ? ms[ms.length - 1] : prev; }
+      state.count = ""; state.gPending = false; break;
+    }
+    case "Enter": await activate(); break;
+    case "Escape":
+      // walk back one level at a time: note -> folder -> folder list
+      if (state.note || state.tag || state.stack.length) {
+        const p = state.stack.pop();
+        state.note = null;
+        if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
+        else state.tag = null;
+      } else if (state.filter) { state.filter = ""; state.idx = 0; flash("filter cleared"); }
+      break;
+    case "/": openPrompt("search"); break;
+    case ":": openPrompt("cmd"); break;
+    case "f": {
+      const it = state.note || list[state.idx];
+      if (it && it.kind === "link") {
+        it.favorite = it.favorite ? 0 : 1;
+        api(`/api/links/${it.id}/fav`, { method: "POST", body: { favorite: !!it.favorite } }).then(reload);
+        flash(it.favorite ? "★ favorited" : "removed from favorites");
+      } else if (it && it.kind === "note") {
+        // notes favorite = pin: floats to top of notes tab and its tag folder(s)
+        it.pinned = it.pinned ? 0 : 1;
+        flash(it.pinned ? "★ pinned to top" : "unpinned");
+        await api(`/api/notes/${it.id}/pin`, { method: "POST", body: { pinned: !!it.pinned } });
+        await reload();
+        if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
+      }
+      break;
+    }
+    case "x": {
+      const it = list[state.idx];
+      if (!it) break;
+      if (it.kind === "link") {
+        state.confirm = { label: `delete link '${it.name}'? [y/n]`, run: async () => { await api(`/api/links/${it.id}`, { method: "DELETE" }); flash("link deleted"); await reload(); } };
+      } else if (it.kind === "note") {
+        state.confirm = { label: `delete note '${it.title}'? [y/n]`, run: async () => { await api(`/api/notes/${it.id}`, { method: "DELETE" }); flash("note deleted"); await reload(); } };
+      } else if (state.view === "reading") {
+        state.confirm = { label: `archive '${it.title}'? [y/n]`, run: async () => { await api(`/api/reading/${it.id}/archive`, { method: "POST" }); flash("archived"); await reload(); } };
+      } else if (state.view === "archive") {
+        state.confirm = { label: `delete '${it.title}'? [y/n]`, run: async () => { await api(`/api/archive/${it.id}`, { method: "DELETE" }); flash("deleted from archive"); await reload(); } };
+      } else if (it.kind === "tag") {
+        state.confirm = { label: `delete folder #${it.name}? [y/n]`, run: async () => { await api(`/api/tags/${encodeURIComponent(it.name)}`, { method: "DELETE" }); flash("folder deleted"); await reload(); } };
+      }
+      break;
+    }
+    case "i": {
+      if (state.note) openInsert(state.note);   // insert only after a note is selected (opened)
+      break;
+    }
+    case "a":
+      // in the tags folder list, a creates a new folder; inside a folder, a adds an item auto-tagged
+      if (state.view === "tags" && !state.tag) openPrompt("tag");
+      else openForm(null);
+      break;
+    case "e": {
+      const it = state.note || items(state.view)[state.idx];
+      if (it && (it.kind === "note" || it.kind === "link" || it.kind === "read")) openForm(it);
+      break;
+    }
+    default: handled = false;
+  }
+  if (handled) e.preventDefault();
+  render();
+});
+
+// prompt input handles its own keys (stopPropagation so vim keys don't fire while typing)
+$("pinput").addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); closePrompt(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closePrompt(false); }
+  else if (e.key === "ArrowUp" && state.prompt && state.prompt.mode === "cmd") {
+    e.preventDefault();
+    if (histPos > 0) e.target.value = cmdHist[--histPos];
+  }
+  else if (e.key === "ArrowDown" && state.prompt && state.prompt.mode === "cmd") {
+    e.preventDefault();
+    if (histPos < cmdHist.length) histPos++;
+    e.target.value = histPos === cmdHist.length ? "" : cmdHist[histPos];   // past the end = a fresh empty command
+  }
+});
+
+// don't let the browser navigate away when a file is dropped outside the zone while the form is open
+["dragover", "drop"].forEach(ev => document.addEventListener(ev, (e) => { if (state.form) e.preventDefault(); }));
+$("f-save").onclick = saveForm;
+
+$("loginform").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("l-err").textContent = "";
+  try {
+    const r = await api("/api/login", { method: "POST", body: { username: $("l-user").value.trim(), password: $("l-pass").value } });
+    if (r.ok) { $("login").hidden = true; $("app").hidden = false; await reload(); }
+  } catch { $("l-err").textContent = "invalid credentials"; }
+});
+
+// restore theme
+try {
+  const t = localStorage.getItem("theme");
+  if (t && THEMES[t]) applyTheme(t);   // stale names from old versions quietly fall back to default
+} catch {}
+
+// boot: if a session cookie exists we land straight in the app
+api("/api/data").then((d) => {
+  state.data = d;
+  $("login").hidden = true;
+  $("app").hidden = false;
+  render();
+}).catch(() => showLogin());
+
+function showLogin() {
+  $("login").hidden = false;
+  $("app").hidden = true;
+  $("l-user").focus();
+}

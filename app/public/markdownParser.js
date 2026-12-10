@@ -1,0 +1,184 @@
+// markdownParser.js — renders note bodies. Exposes exactly one global: md(text) -> HTML string.
+// Escape-first: every text segment is HTML-escaped before it is emitted, so note
+// content can never inject markup. Bare-URL linkification is built in.
+//
+// Supported subset:
+//   **bold**  *italic*  ***both***        (asterisks only, so URLs with _ stay intact)
+//   ==highlight==                          -> accent-colored <mark>
+//   `inline code`  ~~inline code~~
+//   ``` fenced blocks ```  and  ~~~ fenced blocks ~~~
+//   > blockquotes
+//   - bullets  * bullets  1. ordered  1) ordered
+//   - [ ] tasks / - [x] done tasks        -> clickable, state is PUT back to the note
+//   nested lists via leading spaces or tabs
+//   ---  ***  ___  (and spaced variants)   -> <hr>
+// Everything else renders as plain pre-wrap text (linkified), as before.
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // bare http(s)://… and www.… URLs become anchors (escapes all surrounding text)
+  function linkify(text) {
+    const re = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+    let out = "", last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      out += esc(text.slice(last, m.index));
+      let raw = m[0], trail = "";
+      // peel trailing punctuation that usually isn't part of the URL
+      while (raw && ".,;:!?".includes(raw[raw.length - 1])) { trail = raw.slice(-1) + trail; raw = raw.slice(0, -1); }
+      let opens = (raw.match(/\(/g) || []).length, closes = (raw.match(/\)/g) || []).length;
+      while (closes < opens && raw.endsWith(")")) { trail = ")" + trail; raw = raw.slice(0, -1); closes++; }
+      const href = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
+      out += `<a href="${esc(href)}">${esc(raw)}</a>${esc(trail)}`;
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
+  // ---- inline formatting ----
+  // Runs on linkified (already escaped) text. Anchors, code spans etc. are stashed
+  // as placeholders first so no regex can ever mangle a URL or an attribute.
+  function inline(text) {
+    let s = linkify(text);
+    const store = [];
+    const stash = (html) => "\x00" + (store.push(html) - 1) + "\x00";
+    s = s.replace(/<a\s[^>]*>[^<]*<\/a>/g, (m) => stash(m));       // protect links
+    s = s.replace(/`([^`]+)`/g, (_, c) => stash("<code>" + c + "</code>"));
+    s = s.replace(/~~([^~]+)~~/g, (_, c) => stash("<code>" + c + "</code>"));
+    s = s.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>");   // before **
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*\s][^*]*?)\*/g, "<em>$1</em>");
+    s = s.replace(/==([^=\s][^=]*?)==/g, "<mark>$1</mark>");
+    return s.replace(/\x00(\d+)\x00/g, (_, i) => store[+i]);
+  }
+
+  // ---- block parsing ----
+  const FENCE = /^\s*(`{3,}|~{3,})/;
+  const HR = /^\s*([-*_])[ \t]*\1[ \t]*\1(?:[ \t]*\1)*[ \t]*$/;
+  const HEADING = /^\s{0,3}(#{1,6})[ \t]+(.*)$/;
+  const ITEM = /^([ \t]*)([-*]|\d+[.)])([ \t]+)(.*)$/;
+  const QUOTE = /^\s*>[ \t]?(.*)$/;
+  const TASK = /^\[([ xX])\][ \t]+(.*)$/;
+
+  function md(text) {
+    const lines = String(text || "").split("\n");
+    let out = "", i = 0, taskIdx = 0;
+    const stack = [];   // open lists: { indent, tag, liOpen }
+
+    const closeLists = () => {
+      while (stack.length) {
+        const l = stack.pop();
+        if (l.liOpen) out += "</li>";
+        out += "</" + l.tag + ">";
+      }
+    };
+
+    // opens/adjusts the list stack for an item; leaves `out` right after its <li>
+    const openItem = (indent, tag, cls) => {
+      while (stack.length && indent < stack[stack.length - 1].indent) {
+        const l = stack.pop();
+        if (l.liOpen) out += "</li>";
+        out += "</" + l.tag + ">";
+      }
+      const top = stack[stack.length - 1];
+      const li = cls ? `<li class="${cls}">` : "<li>";
+      if (!top || indent > top.indent) {
+        stack.push({ indent, tag, liOpen: true });
+        out += "<" + tag + ">" + li;
+      } else if (tag !== top.tag) {      // bullet <-> ordered switch at the same level
+        if (top.liOpen) out += "</li>";
+        out += "</" + top.tag + ">";
+        stack.pop();
+        stack.push({ indent, tag, liOpen: true });
+        out += "<" + tag + ">" + li;
+      } else {
+        if (top.liOpen) out += "</li>";
+        top.liOpen = true;
+        out += li;
+      }
+    };
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const f = line.match(FENCE);
+      if (f) {
+        closeLists();
+        const closer = new RegExp("^\\s*" + (f[1][0] === "`" ? "`" : "~") + "{" + f[1].length + ",}\\s*$");
+        i++;
+        const buf = [];
+        while (i < lines.length && !closer.test(lines[i])) buf.push(lines[i++]);
+        if (i < lines.length) i++;   // consume the closing fence if present
+        out += "<pre><code>" + esc(buf.join("\n")) + "</code></pre>";
+        continue;
+      }
+      if (HR.test(line)) { closeLists(); out += "<hr>"; i++; continue; }
+      const h = line.match(HEADING);
+      if (h) {
+        closeLists();
+        const lvl = h[1].length;
+        out += "<h" + lvl + ">" + inline(h[2].trim()) + "</h" + lvl + ">";
+        i++;
+        continue;
+      }
+      const q = line.match(QUOTE);
+      if (q) {
+        closeLists();
+        const buf = [];
+        let m2;
+        while (i < lines.length && (m2 = lines[i].match(QUOTE))) { buf.push(m2[1]); i++; }
+        out += "<blockquote>" + buf.map(b => inline(b) + "\n").join("") + "</blockquote>";
+        continue;
+      }
+      const it = line.match(ITEM);
+      if (it) {
+        const indent = it[1].replace(/\t/g, "    ").length;
+        const tag = /\d/.test(it[2]) ? "ol" : "ul";
+        const t = it[4].match(TASK);
+        openItem(indent, tag, t ? "task" : null);
+        if (t) {
+          out += `<input type="checkbox" data-task="${taskIdx++}"${t[1] === " " ? "" : " checked"}> ` + inline(t[2]);
+        } else {
+          out += inline(it[4]);
+        }
+        i++;
+        continue;
+      }
+      closeLists();
+      out += inline(line) + "\n";
+      i++;
+    }
+    closeLists();
+    return out;
+  }
+
+  // ---- tasks: clicking a checkbox toggles [ ]/[x] in the note body and saves it ----
+  // state / api / reload are app.js top-level declarations; classic scripts share
+  // the global lexical scope, so this file can use them without app.js knowing.
+  function toggleTask(body, n) {
+    let idx = -1;
+    return String(body).split("\n").map(line => {
+      const m = line.match(/^([ \t]*(?:[-*]|\d+[.)])[ \t]+)\[([ xX])\]([ \t]+)/);
+      if (!m) return line;
+      idx++;
+      if (idx !== n) return line;
+      return m[1] + (m[2] === " " ? "[x]" : "[ ]") + m[3] + line.slice(m[0].length);
+    }).join("\n");
+  }
+
+  document.addEventListener("click", (e) => {
+    const cb = e.target && e.target.closest ? e.target.closest("input[data-task]") : null;
+    if (!cb || typeof state === "undefined" || !state.note || !state.data) return;
+    const id = state.note.id;
+    const cur = state.data.notes.find(n => n.id === id);
+    if (!cur) return;
+    const newBody = toggleTask(cur.body, +cb.dataset.task);
+    api(`/api/notes/${id}`, { method: "PUT", body: { title: cur.title, body: newBody, tags: cur.tags } })
+      .then(async () => {
+        cur.body = newBody;           // keep local view in sync until the reload lands
+        state.note.body = newBody;
+        await reload();               // refetch + re-render the note view
+      })
+      .catch(() => { cb.checked = !cb.checked; });   // save failed: undo the visual toggle
+  });
+
+  window.md = md;
+})();

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#000000">
+<title>levitaes</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="login" hidden>
+  <form id="loginform" class="card">
+    <h3>LEVITAES</h3>
+    <label>username</label><input id="l-user" autocomplete="username" autofocus>
+    <label>password</label><input id="l-pass" type="password" autocomplete="current-password">
+    <button type="submit">login</button>
+    <div id="l-err"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div id="top">
+    <span class="logo">LEVITAES</span>
+    <span class="views" id="views"></span>
+    <span class="user" id="user"></span>
+  </div>
+
+  <div id="main"></div>
+
+  <div id="status">
+    <span id="s-left"></span>
+    <span id="s-mid"></span>
+    <span id="s-msg"></span>
+    <span id="s-right">esc back | / search | : cmd | f fav | a add | e edit | x del</span>
+  </div>
+
+  <div id="prompt" hidden>
+    <span class="pchar" id="pchar">/</span>
+    <input id="pinput" type="text" autocomplete="off" spellcheck="false">
+  </div>
+
+  <div id="form" hidden>
+    <div class="card">
+      <h3 id="f-title">add</h3>
+      <div id="f-fields"></div>
+      <button id="f-save">save</button>
+      <div class="hint">esc to close</div>
+    </div>
+  </div>
+</div>
+
+<script src="/markdownParser.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
