@@ -191,6 +191,23 @@ const normalizeUrl = (u) => {
   return validUrl(u) ? u : null;
 };
 
+// brute-force protection: a strict counter — after every 10 failed logins, a hard 5-minute
+// lock, never more or less. The lock lives in memory, so a restart clears it instantly.
+const loginFails = new Map();   // username -> { count, lockUntil }
+const loginLocked = (u) => {
+  const f = loginFails.get(u);
+  if (!f || !f.lockUntil) return false;
+  if (f.lockUntil > Date.now()) return true;
+  loginFails.delete(u);   // lock served: a fresh set of 10
+  return false;
+};
+const recordLoginFail = (u) => {
+  const f = loginFails.get(u) || { count: 0, lockUntil: 0 };
+  f.count++;
+  if (f.count >= 10) { f.count = 0; f.lockUntil = Date.now() + 5 * 60 * 1000; }
+  loginFails.set(u, f);
+};
+
 // ---- API ----
 async function api(req, path) {
   const method = req.method;
@@ -199,13 +216,15 @@ async function api(req, path) {
     let body;
     try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
     const username = String(body.username || "");
-    if (!verify(username, String(body.password || ""))) return json({ error: "invalid credentials" }, 401);
+    if (loginLocked(username)) return json({ error: "too many attempts, try again later" }, 429);
+    if (!verify(username, String(body.password || ""))) { recordLoginFail(username); return json({ error: "invalid credentials" }, 401); }
+    loginFails.delete(username);
     const token = randomBytes(32).toString("hex");
     const days = readConfig().session_days || 90;
     db.query("INSERT INTO sessions(token, username, expires) VALUES(?,?,?)")
       .run(token, username, Date.now() + days * 86400 * 1000);
     return json({ ok: true, username }, 200, {
-      "Set-Cookie": `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}`,
+      "Set-Cookie": `sid=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}`,
     });
   }
 

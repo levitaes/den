@@ -191,6 +191,15 @@ async function activate() {
   render();
 }
 
+// walk back one level: note -> tag -> tag list (esc, and h/l when inside a note or tag)
+function backOneLevel() {
+  const p = state.stack.pop();
+  state.note = null;
+  state.sel = null;
+  if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
+  else state.tag = null;
+}
+
 // ---- note view targets: links, images, task checkboxes (j/k selection, Enter acts) ----
 const noteTargets = () => [...main.querySelectorAll("#note a, #note input[data-task]")];
 
@@ -552,11 +561,30 @@ document.addEventListener("keydown", async (e) => {
     case "j": case "ArrowDown": state.idx = Math.min(list.length - 1, state.idx + n()); state.count = ""; state.gPending = false; break;
     case "k": case "ArrowUp": state.idx = Math.max(0, state.idx - n()); state.count = ""; state.gPending = false; break;
     case "h": case "ArrowLeft": {
+      if (state.note || state.tag || state.stack.length) { backOneLevel(); state.count = ""; break; }   // inside a note/tag: back a level like esc
       const i = VIEW_KEYS.indexOf(state.view);
       if (i > 0) setView(VIEW_KEYS[i - 1]);   // no wrap: stop at the first page
       state.count = ""; break;
     }
     case "l": case "ArrowRight": {
+      // inside a note, l walks the targets (selection first, scroll follows); with nothing to
+      // select it falls back to backing out, same as h
+      if (state.note) {
+        const targets = noteTargets();
+        if (targets.length) {
+          const step = n();
+          state.sel = state.sel === null ? 0 : ((state.sel + step) % targets.length + targets.length) % targets.length;
+          markNoteSel(targets);
+          targets[state.sel].scrollIntoView({ block: "nearest" });
+          state.count = ""; state.gPending = false;
+          break;
+        }
+      }
+      if (state.tag && !state.note) {
+        // inside a tag: l goes deeper — opens the selected note (h goes back)
+        if (items(state.view)[state.idx]) { state.count = ""; state.gPending = false; await activate(); break; }
+      }
+      if (state.note || state.tag || state.stack.length) { backOneLevel(); state.count = ""; break; }   // nothing to select/enter: back a level
       const i = VIEW_KEYS.indexOf(state.view);
       if (i < VIEW_KEYS.length - 1) setView(VIEW_KEYS[i + 1]);   // no wrap: stop at the last page
       state.count = ""; break;
@@ -576,13 +604,9 @@ document.addEventListener("keydown", async (e) => {
       else await activate();
       break;
     case "Escape":
-      // walk back one level at a time: note -> folder -> folder list
+      // walk back one level at a time: note -> tag -> tag list
       if (state.note || state.tag || state.stack.length) {
-        const p = state.stack.pop();
-        state.note = null;
-        state.sel = null;
-        if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
-        else state.tag = null;
+        backOneLevel();
       } else if (state.filter) { state.filter = ""; state.idx = 0; flash("filter cleared"); }
       break;
     case "/": openPrompt("search"); break;
