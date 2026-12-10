@@ -23,6 +23,7 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
+const IS_TOUCH = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);   // touch: hints drop their key prefixes
 
 const api = async (path, opts = {}) => {
   const r = await fetch(path, {
@@ -145,14 +146,28 @@ function render() {
   const viewName = VIEW_LABELS[state.view] + (state.view === "tags" && state.tag ? " / #" + state.tag : "");
   $("s-left").textContent = `${viewName}${state.filter ? " /" + state.filter : ""} ${list.length} items${state.filter ? ` ${nMatch} matches` : ""} #${state.idx + 1}`;
   $("s-mid").textContent = state.count || (state.gPending ? "g" : "");
-  $("s-msg").textContent = state.confirm ? state.confirm.label : state.msg;
+  $("s-msg").innerHTML = state.confirm
+    ? `${esc(state.confirm.label.replace(/\s*\[y\/n\]$/, ""))} [<span data-key="y">y</span>/<span data-key="n">n</span>]`   // y/n are clickable
+    : state.msg;
   // "f fav" only where favoriting exists: links (links/all) and notes — not folders, not reading
   const canFav = state.view === "favorites" || state.view === "explore" || state.view === "notes" || (state.view === "tags" && !!state.tag);
   const cur = state.note || list[state.idx];
   const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
-  $("s-right").textContent = state.insert
-    ? "esc save & close"
-    : `esc back | / search | : cmd${canFav ? " | f fav" : ""}${canIns ? " | i insert" : ""} | a add | e edit | x del`;
+  // status hints are clickable in both versions — identical look, each span presses its vim key
+  // (touch devices show the plain action word: "add", not "a add")
+  const hint = (k, label, touchLabel) => `<span data-key="${k}">${IS_TOUCH ? touchLabel : label}</span>`;
+  $("s-right").innerHTML = state.insert
+    ? hint("Escape", "esc save & close", "save & close")
+    : [
+        hint("Escape", "esc back", "back"),
+        hint("/", "/ search", "search"),
+        hint(":", ": cmd", "cmd"),
+        ...(canFav ? [hint("f", "f fav", "fav")] : []),
+        ...(canIns ? [hint("i", "i insert", "insert")] : []),
+        hint("a", "a add", "add"),
+        hint("e", "e edit", "edit"),
+        hint("x", "x del", "del"),
+      ].join(' <span class="hsep">|</span> ');
   $("prompt").hidden = !state.prompt;
   $("form").hidden = !state.form;
 }
@@ -220,7 +235,7 @@ function closePrompt(commit) {
 
 // ---- themes: listed in :help, applied with :theme <name>, persisted in localStorage ----
 const THEMES = {
-  default: { bg: "#000000", fg: "#ebdbb2", dim: "#928374", accent: "#fe8019", line: "#3c3836", code: "#32302e", seldim: "#555555" },
+  default: { bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c", code: "#111111", seldim: "#555555" },   // the original OLED look
   nier:    { bg: "#dcd8c0", fg: "#454138", dim: "#8a8471", accent: "#7d3529", line: "#c3bdab", code: "#ccc7b1", seldim: "#a29c87" },
   nord:    { bg: "#2e3440", fg: "#d8dee9", dim: "#616e88", accent: "#88c0d0", line: "#3b4252", code: "#333b47", seldim: "#4c566a" },
   gruvbox: { bg: "#282828", fg: "#ebdbb2", dim: "#928374", accent: "#fe8019", line: "#3c3836", code: "#32302e", seldim: "#555555" },
@@ -615,6 +630,17 @@ $("pinput").addEventListener("keydown", (e) => {
 // don't let the browser navigate away when a file is dropped outside the zone while the form is open
 ["dragover", "drop"].forEach(ev => document.addEventListener(ev, (e) => { if (state.form) e.preventDefault(); }));
 $("f-save").onclick = saveForm;
+$("form").addEventListener("click", (e) => {
+  if (e.target === $("form")) { state.form = null; render(); }   // clicked the backdrop, not the card: close like esc
+});
+
+// clicking a status-bar hint presses its vim key (same code path as the keyboard)
+for (const id of ["s-right", "s-msg"]) $(id).addEventListener("click", (e) => {
+  const s = e.target.closest("span[data-key]");
+  if (!s) return;
+  e.preventDefault();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: s.dataset.key, bubbles: true, cancelable: true }));
+});
 
 $("loginform").addEventListener("submit", async (e) => {
   e.preventDefault();
