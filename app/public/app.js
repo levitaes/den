@@ -16,6 +16,7 @@ const state = {
   prompt: null,        // {mode:'search'|'cmd'}
   confirm: null,       // {label, run}
   note: null,
+  sel: null,           // selected target (link/checkbox) in the note view; null = none
   msg: "",
   form: null,
   insert: null,        // {id, title, tags, initialBody} while the note body is being edited in place
@@ -101,6 +102,7 @@ function render() {
     main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2>${body}${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
     const t = $("ins-body");
     if (t) { t.value = state.insert.initialBody; t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    markNoteSel();   // re-apply the j/k selection highlight after a rebuild
   } else {
     const list = items(state.view);
     const ms = new Set(matchIdx(list));
@@ -180,12 +182,29 @@ async function activate() {
   } else if (it.kind === "note") {
     state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
     state.note = it;
+    state.sel = null;   // fresh note view: no target selected
   } else if (it.kind === "tag") {
     state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
     state.tag = it.name;
     state.idx = 0;
   }
   render();
+}
+
+// ---- note view targets: links, images, task checkboxes (j/k selection, Enter acts) ----
+const noteTargets = () => [...main.querySelectorAll("#note a, #note input[data-task]")];
+
+function markNoteSel(targets = noteTargets()) {
+  targets.forEach(el => el.classList.remove("nsel"));
+  if (state.note && state.sel !== null && targets[state.sel]) targets[state.sel].classList.add("nsel");
+}
+
+function noteEnter() {
+  const targets = noteTargets();
+  const el = targets[state.sel];
+  if (!el) { activate(); return; }
+  el.scrollIntoView({ block: "nearest" });   // Enter brings the target into view — the only place selection scrolls
+  el.click();   // anchors navigate, checkboxes toggle (+save via the parser's click handler)
 }
 
 // :command history — persisted in localStorage, cycled with ↑/↓ while the command prompt is open
@@ -195,7 +214,7 @@ let histPos = 0;
 function openPrompt(mode) {
   state.prompt = { mode };
   histPos = cmdHist.length;   // start below history: ↑ recalls the last command
-  $("pchar").textContent = mode === "search" ? "/" : mode === "tag" ? "+" : ":";
+  $("pchar").textContent = mode === "search" ? "/" : ":";
   const inp = $("pinput");
   inp.value = mode === "search" ? state.filter : "";
   render();
@@ -210,15 +229,6 @@ function closePrompt(commit) {
       const ms = matchIdx(items(state.view));
       state.idx = ms.length ? ms[0] : 0;
       flash(state.filter ? (ms.length ? `${ms.length} match(es) — n/N to jump` : "no matches") : "filter cleared");
-    } else if (mode === "tag") {
-      const name = inp.value.trim();
-      if (name) {
-        api("/api/tags", { method: "POST", body: { name } }).then(async () => {
-          await reload();   // stay in the folder list so the new tag is visible right away
-          render();
-        });
-        flash("folder #" + name);
-      }
     } else {
       const c = inp.value.trim();
       if (c && cmdHist[cmdHist.length - 1] !== c) {   // consecutive duplicates aren't re-stored
@@ -302,6 +312,7 @@ async function closeInsert(save) {
 // ---- add/edit form (a = add, e = edit) ----
 function openForm(item) {
   const kind = item ? item.kind
+    : state.view === "tags" && !state.tag ? "tag"
     : state.view === "notes" || (state.view === "tags" && !!state.tag) ? "note"
     : state.view === "reading" || state.view === "archive" ? "read"
     : "link";
@@ -309,13 +320,15 @@ function openForm(item) {
   state.form = {
     kind,
     editId: item ? item.id : null,
+    editName: item && item.kind === "tag" ? item.name : null,   // folder rename: original name
     favorite: item ? !!item.favorite : state.view === "favorites",
     archived,   // read items: target the archive instead of the reading list
     queue: [],
   };
   $("f-title").textContent = item
-    ? `edit ${kind === "read" ? (archived ? "archived item" : "reading item") : kind}`
-    : kind === "note" ? "new note" : kind === "read" ? (archived ? "add to archive" : "add to reading") : "add link";
+    ? kind === "tag" ? "rename tag"
+    : `edit ${kind === "read" ? (archived ? "archived item" : "reading item") : kind}`
+    : kind === "note" ? "new note" : kind === "tag" ? "new tag" : kind === "read" ? (archived ? "add to archive" : "add to reading") : "add link";
   $("f-fields").innerHTML = kind === "note"
     ? `<label>title</label><input id="f-0" value="${esc(item ? item.title : "")}">
        <label>body</label><textarea id="f-1">${esc(item ? item.body : "")}</textarea>
@@ -328,6 +341,8 @@ function openForm(item) {
     : kind === "read"
     ? `<label>url</label><input id="f-0" value="${esc(item ? item.url : "")}" placeholder="https://…">` +
       (item ? `<label>title</label><input id="f-1" value="${esc(item.title)}">` : "")
+    : kind === "tag"
+    ? `<label>name</label><input id="f-0" value="${esc(item ? item.name : "")}">`
     : `<label>name</label><input id="f-0" value="${esc(item ? item.name : "")}">
        <label>url</label><input id="f-1" value="${esc(item ? item.url : "")}" placeholder="https://…">
        <label>description</label><textarea id="f-2">${esc(item ? item.description : "")}</textarea>`;
@@ -381,7 +396,13 @@ function renderQueue() {
 async function saveForm() {
   const f = state.form;
   if (!f) return;
-  if (f.kind === "read") {
+  if (f.kind === "tag") {
+    const name = $("f-0").value.trim();
+    if (!name) return flash("name required");
+    if (f.editName) await api(`/api/tags/${encodeURIComponent(f.editName)}`, { method: "PUT", body: { name } });
+    else await api("/api/tags", { method: "POST", body: { name } });
+    flash(f.editName ? "tag renamed" : "tag created");
+  } else if (f.kind === "read") {
     const url = $("f-0").value.trim();
     if (!url) return flash("url required");
     if (f.editId) {
@@ -497,26 +518,29 @@ document.addEventListener("keydown", async (e) => {
     e.preventDefault(); render(); return;
   }
 
-  // while inspecting a note, j/k step through the notes in the list, g/G jump to first/last
+  // note view: j/k scroll the note — and, secondarily, move the target selection through
+  // links/checkboxes (never interrupting the scroll). g/G jump to the top/bottom of the note.
   if (state.note && ["j", "k", "ArrowDown", "ArrowUp", "g", "G"].includes(k)) {
-    const ni = list.map((it, i) => [it, i]).filter(([it]) => it.kind === "note");
-    if (ni.length) {
-      let pos = ni.findIndex(([it]) => it.id === state.note.id);
-      if (pos < 0) pos = 0;
-      if (k === "j" || k === "ArrowDown") pos = Math.min(ni.length - 1, pos + n());
-      else if (k === "k" || k === "ArrowUp") pos = Math.max(0, pos - n());
-      else if (k === "G") pos = state.count ? Math.min(ni.length - 1, n() - 1) : ni.length - 1;
-      else if (k === "g") {
-        if (!state.gPending) { state.gPending = true; e.preventDefault(); render(); return; }
-        pos = state.count ? Math.min(ni.length - 1, n() - 1) : 0;
-      }
-      state.gPending = false; state.count = "";
-      state.idx = ni[pos][1];
-      state.note = ni[pos][0];
-      if (state.stack.length) state.stack[state.stack.length - 1].idx = state.idx; // esc lands on the note we're viewing
-      e.preventDefault(); render(); return;
+    e.preventDefault();
+    const down = k === "j" || k === "ArrowDown";
+    if (k === "g" && !state.gPending) { state.gPending = true; state.count = ""; $("s-mid").textContent = "g"; return; }
+    if (k === "g" || k === "G") {
+      main.scrollTop = k === "G" ? main.scrollHeight : 0;
+      state.gPending = false; state.count = ""; $("s-mid").textContent = "";
+      return;
     }
+    const targets = noteTargets();
+    if (targets.length) {
+      const step = n();
+      if (state.sel === null) state.sel = down ? 0 : targets.length - 1;
+      else state.sel = ((state.sel + (down ? step : -step)) % targets.length + targets.length) % targets.length;
+    } else state.sel = null;
+    main.scrollBy({ top: (down ? 1 : -1) * 28 * Math.max(1, n()) });   // the scroll is primary and constant
+    state.count = ""; state.gPending = false; $("s-mid").textContent = "";
+    markNoteSel(targets);
+    return;
   }
+  if (state.gPending && k !== "g") { state.gPending = false; $("s-mid").textContent = ""; }
 
   let handled = true;
   switch (k) {
@@ -547,12 +571,16 @@ document.addEventListener("keydown", async (e) => {
       if (ms.length) { const prev = [...ms].reverse().find(i => i < state.idx); state.idx = prev === undefined ? ms[ms.length - 1] : prev; }
       state.count = ""; state.gPending = false; break;
     }
-    case "Enter": await activate(); break;
+    case "Enter":
+      if (state.note && state.sel !== null) noteEnter();   // act on the selected link/checkbox
+      else await activate();
+      break;
     case "Escape":
       // walk back one level at a time: note -> folder -> folder list
       if (state.note || state.tag || state.stack.length) {
         const p = state.stack.pop();
         state.note = null;
+        state.sel = null;
         if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
         else state.tag = null;
       } else if (state.filter) { state.filter = ""; state.idx = 0; flash("filter cleared"); }
@@ -587,7 +615,7 @@ document.addEventListener("keydown", async (e) => {
       } else if (state.view === "archive") {
         state.confirm = { label: `delete '${it.title}'? [y/n]`, run: async () => { await api(`/api/archive/${it.id}`, { method: "DELETE" }); flash("deleted from archive"); await reload(); } };
       } else if (it.kind === "tag") {
-        state.confirm = { label: `delete folder #${it.name}? [y/n]`, run: async () => { await api(`/api/tags/${encodeURIComponent(it.name)}`, { method: "DELETE" }); flash("folder deleted"); await reload(); } };
+        state.confirm = { label: `delete tag #${it.name}? [y/n]`, run: async () => { await api(`/api/tags/${encodeURIComponent(it.name)}`, { method: "DELETE" }); flash("tag deleted"); await reload(); } };
       }
       break;
     }
@@ -595,14 +623,14 @@ document.addEventListener("keydown", async (e) => {
       if (state.note) openInsert(state.note);   // insert only after a note is selected (opened)
       break;
     }
-    case "a":
-      // in the tags folder list, a creates a new folder; inside a folder, a adds an item auto-tagged
-      if (state.view === "tags" && !state.tag) openPrompt("tag");
-      else openForm(null);
-      break;
+    case "a": openForm(null); break;   // in the tags list: creates a new tag; inside a tag: adds an item auto-tagged
     case "e": {
       const it = state.note || items(state.view)[state.idx];
-      if (it && (it.kind === "note" || it.kind === "link" || it.kind === "read")) openForm(it);
+      if (it && it.kind === "tag") {
+        if (it.name === "untagged") flash("#untagged can't be renamed");   // reserved pseudo-tag
+        else openForm(it);
+      }
+      else if (it && (it.kind === "note" || it.kind === "link" || it.kind === "read")) openForm(it);
       break;
     }
     default: handled = false;

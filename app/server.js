@@ -293,6 +293,27 @@ async function api(req, path) {
     return json({ ok: true });
   }
 
+  // rename a folder: retag it in the tags table and rewrite it on every item that carries it
+  if (m && method === "PUT") {
+    const from = decodeURIComponent(m[1]);
+    const b = await body();
+    const to = String(b.name || "").trim().slice(0, 100);
+    if (!to) return json({ error: "name required" }, 400);
+    db.query("INSERT OR IGNORE INTO tags(username,name,created_at) VALUES(?,?,?)").run(user, to, now);
+    db.query("DELETE FROM tags WHERE username=? AND lower(name)=lower(?)").run(user, from);
+    for (const tbl of ["links", "notes"]) {
+      const rows = db.query(`SELECT id, tags FROM ${tbl} WHERE username=?`).all(user);
+      for (const r of rows) {
+        const seen = new Set();
+        const kept = String(r.tags || "").split(",").map(t => t.trim()).filter(Boolean)
+          .map(t => t.toLowerCase() === from.toLowerCase() ? to : t)
+          .filter(t => { const k = t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });   // merging folders dedupes
+        db.query(`UPDATE ${tbl} SET tags=? WHERE id=? AND username=?`).run(kept.join(", "), r.id, user);
+      }
+    }
+    return json({ ok: true, name: to });
+  }
+
   if (path === "/api/notes" && method === "POST") {
     const b = await body();
     if (!b.title) return json({ error: "title required" }, 400);

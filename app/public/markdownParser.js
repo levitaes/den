@@ -35,12 +35,14 @@
   }
 
   // ---- inline formatting ----
-  // Runs on linkified (already escaped) text. Anchors, code spans etc. are stashed
-  // as placeholders first so no regex can ever mangle a URL or an attribute.
+  // Named markdown links are extracted first from the raw text (label escaped, URL must be
+  // http/https), then the linkify/inline pipeline runs around the stashed anchors.
   function inline(text) {
-    let s = linkify(text);
     const store = [];
     const stash = (html) => "\x00" + (store.push(html) - 1) + "\x00";
+    let s = String(text).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) =>
+      stash(`<a href="${esc(url)}">${esc(label)}</a>`));
+    s = linkify(s);
     s = s.replace(/<a\s[^>]*>[^<]*<\/a>/g, (m) => stash(m));       // protect links
     s = s.replace(/`([^`]+)`/g, (_, c) => stash("<code>" + c + "</code>"));
     s = s.replace(/~~([^~]+)~~/g, (_, c) => stash("<code>" + c + "</code>"));
