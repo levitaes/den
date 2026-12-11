@@ -115,27 +115,13 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #s-msg { color: var(--accent); }
 #s-right { margin-left: auto; }
 #s-right span[data-key], #s-msg span[data-key] { cursor: pointer; }
-@media (max-width: 720px) and (pointer: fine) { #s-right { display: none; } }   /* touch keeps its action hints */
+@media (max-width: 720px) { #s-right { display: none; } }
 
 /* slim screens: let the tab row wrap and tighten spacing — no full responsive redesign */
 @media (max-width: 640px) {
   #top { flex-wrap: wrap; gap: 10px; padding: 8px 10px; }
   #top .views { gap: 8px; }
   #top .user { display: none; }   /* the username is the least important thing in the bar */
-}
-
-/* touch devices: every clickable thing gets a real tap target; desktop never sees this block */
-@media (pointer: coarse) {
-  #top .views span { padding: 8px 4px; }
-  .row { padding: 14px; }                                   /* list rows: ~44px tap height */
-  .note-body a { padding: 4px 2px; }                        /* links inside notes */
-  .note-body input[type="checkbox"] { width: 20px; height: 20px; }   /* tasks */
-  .fimg button { font-size: 15px; padding: 2px 9px; }       /* image delete ✕ */
-  .card input, .card textarea, #prompt input { font-size: 17px; }   /* ≥16px stops iOS focus-zoom; 17 for zoomed-display devices */
-  #note textarea.note-body { font-size: 17px; }
-  .card button, #f-addimg { font-size: 16px; padding: 12px 16px; }
-  #status { padding: 8px 10px; row-gap: 14px; }   /* mobile: the two rows get comfortable spacing between them */
-  #s-right span[data-key], #s-msg span[data-key] { padding: 10px 6px; font-size: 16px; }   /* bottom bar: real tap targets */
 }
 
 #prompt { border-top: 1px solid var(--line); padding: 8px 14px; display: flex; gap: 8px; }

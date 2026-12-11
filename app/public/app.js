@@ -24,7 +24,6 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
-const IS_TOUCH = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches);   // touch: hints drop their key prefixes
 
 const api = async (path, opts = {}) => {
   const r = await fetch(path, {
@@ -155,20 +154,19 @@ function render() {
   const canFav = state.view === "favorites" || state.view === "explore" || state.view === "notes" || (state.view === "tags" && !!state.tag);
   const cur = state.note || list[state.idx];
   const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
-  // status hints are clickable in both versions — identical look, each span presses its vim key
-  // (touch devices show the plain action word: "add", not "a add")
-  const hint = (k, label, touchLabel) => `<span data-key="${k}">${IS_TOUCH ? touchLabel : label}</span>`;
+  // status hints are clickable in both versions — each span presses its vim key
+  const hint = (k, label) => `<span data-key="${k}">${label}</span>`;
   $("s-right").innerHTML = state.insert
-    ? (typeof window.vimActive === "function" && window.vimActive() ? "" : hint("Escape", "esc save & close", "save & close"))
+    ? (typeof window.vimActive === "function" && window.vimActive() ? "" : hint("Escape", "esc save & close"))
     : [
-        hint("Escape", "esc back", "back"),
-        hint("/", "/ search", "search"),
-        hint(":", ": cmd", "cmd"),
-        ...(canFav ? [hint("f", "f fav", "fav")] : []),
-        ...(canIns ? [hint("i", "i insert", "insert")] : []),
-        hint("a", "a add", "add"),
-        hint("e", "e edit", "edit"),
-        hint("x", "x del", "del"),
+        hint("Escape", "esc back"),
+        hint("/", "/ search"),
+        hint(":", ": cmd"),
+        ...(canFav ? [hint("f", "f fav")] : []),
+        ...(canIns ? [hint("i", "i insert")] : []),
+        hint("a", "a add"),
+        hint("e", "e edit"),
+        hint("x", "x del"),
       ].join(' <span class="hsep">|</span> ');
   $("prompt").hidden = !state.prompt;
   $("form").hidden = !state.form;
@@ -287,10 +285,18 @@ function runCmd(c) {
     flash("theme: " + arg);
   } else if (cmd === "theme") {
     flash("no such theme: " + arg);
+  } else if (cmd === "stats") {
+    // one-shot snapshot in the message bar; the next input re-renders and clears it
+    $("s-msg").textContent = "loading stats…";
+    api("/api/stats").then(s => {
+      const fmt = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + "G" : Math.round(b / 1e6) + "MB";
+      $("s-msg").textContent = `cpu ${s.cpu}% | ram ${fmt(s.memUsed)}/${fmt(s.memTotal)} | disk ${fmt(s.diskUsed)}/${fmt(s.diskTotal)}`;
+    });
   } else if (cmd === "logout") {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
-    flash(":theme " + Object.keys(THEMES).join("|") + "  :logout");
+    // same persistence as :stats — written after the surrounding renders, stays until the next input
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :logout"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }

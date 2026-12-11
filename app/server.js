@@ -1,7 +1,7 @@
 // levitaes dashboard — single-file Bun server: static SPA + JSON API + SQLite.
 // Auth: whitelist in config.json (scrypt hashes), session cookie (session_days).
 import { Database } from "bun:sqlite";
-import { readFileSync, existsSync, statSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { readFileSync, existsSync, statSync, writeFileSync, mkdirSync, unlinkSync, statfsSync } from "node:fs";
 import { scryptSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { join, extname, normalize } from "node:path";
 
@@ -490,6 +490,32 @@ async function api(req, path) {
   if (m && method === "DELETE") {
     db.query("DELETE FROM reading_archive WHERE id=? AND username=?").run(+m[1], user);
     return json({ ok: true });
+  }
+
+  if (path === "/api/stats" && method === "GET") {
+    // one-shot server snapshot: /proc reads + two cpu samples ~300ms apart for a true "now" %
+    const meminfo = {};
+    for (const line of readFileSync("/proc/meminfo", "utf8").split("\n")) {
+      const m = line.match(/^(\w+):\s+(\d+)\s*kB/);
+      if (m) meminfo[m[1]] = +m[2] * 1024;
+    }
+    const cpuSample = () => {
+      const s = readFileSync("/proc/stat", "utf8").split("\n")[0].split(/\s+/).slice(1).map(Number);
+      const idle = s[3] + (s[4] || 0);
+      return { total: s.reduce((a, b) => a + b, 0), idle };
+    };
+    const a = cpuSample();
+    await new Promise(r => setTimeout(r, 300));
+    const b = cpuSample();
+    const cpu = Math.max(0, Math.min(100, Math.round(100 * (1 - (b.idle - a.idle) / ((b.total - a.total) || 1)))));
+    const fsStat = statfsSync("/data");   // the bind mount reports the real host disk
+    return json({
+      cpu,
+      memUsed: meminfo.MemTotal - meminfo.MemAvailable,
+      memTotal: meminfo.MemTotal,
+      diskUsed: (fsStat.blocks - fsStat.bavail) * fsStat.bsize,
+      diskTotal: fsStat.blocks * fsStat.bsize,
+    });
   }
 
   if (path === "/api/export" && method === "GET") {

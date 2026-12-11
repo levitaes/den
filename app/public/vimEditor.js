@@ -74,6 +74,7 @@
     const el = document.getElementById("s-mid");
     if (!el) return;
     el.textContent = !vim ? "" : vim.mode === "insert" ? "-- INSERT --"
+      : vim.mode === "visual" ? (vim.vis && vim.vis.type === "line" ? "-- VISUAL LINE --" : "-- VISUAL --")
       : vim.cmd !== null ? ":" + vim.cmd
       : vim.search !== null ? "/" + vim.search
       : "-- NORMAL --" + (vim.count ? " " + vim.count : "");
@@ -84,12 +85,60 @@
     const v = ta.value;
     const len = v.length;
     // vim's block cursor: a one-character selection, inverted via ::selection. On a bare
-    // newline / empty line there is nothing visible to select — fall back to the native
-    // caret, which is visible on empty lines.
+    // newline / empty line nothing can be selected — an overlay bar takes over there.
     const block = vim.mode === "normal" && p < len && v[p] !== "\n";
     try { ta.setSelectionRange(p, block ? p + 1 : p); }
     catch { ta.selectionStart = p; ta.selectionEnd = p; }
     ta.focus();
+    updateCursorEl();
+  }
+
+  // overlay bars for positions the selection can't paint (empty lines, newlines, end of
+  // buffer): a mirror div replicates the textarea's typography, we measure each invisible
+  // spot, and place a one-column bar there. Normal mode: the cursor spot. Visual mode:
+  // every selected newline, so multi-line selections stay visible across empty lines.
+  let scrollHook = null;
+  function updateCursorEl() {
+    document.querySelectorAll(".vim-cursor").forEach(e => e.remove());
+    if (!vim || vim.mode === "insert") return;
+    const ta = vim.ta, v = ta.value;
+    let spots = [];
+    if (vim.mode === "normal") {
+      const p = ta.selectionStart;
+      if (p >= v.length || v[p] === "\n") spots = [p];
+    } else if (vim.vis) {
+      const [s0, s1] = visBounds();
+      for (let i = s0; i < s1 && i < v.length; i++) if (v[i] === "\n") spots.push(i);
+      const cur = vim.vis.cur;
+      if (cur >= v.length || v[cur] === "\n") spots.push(cur);
+    }
+    if (!spots.length) return;
+    const cs = getComputedStyle(ta);
+    const fs = parseFloat(cs.fontSize) || 16;
+    const lh = parseFloat(cs.lineHeight) || fs * 1.2;
+    const r = ta.getBoundingClientRect();
+    const mirror = document.createElement("div");
+    for (const pr of ["font", "padding", "borderWidth", "boxSizing", "wordWrap", "wordBreak", "textAlign"])
+      mirror.style[pr] = cs[pr];
+    mirror.style.position = "absolute";
+    mirror.style.visibility = "hidden";
+    mirror.style.width = ta.clientWidth + "px";
+    mirror.style.whiteSpace = "pre-wrap";
+    document.body.appendChild(mirror);
+    for (const p of spots) {
+      mirror.textContent = v.slice(0, p);
+      const span = document.createElement("span");
+      span.textContent = "\u200b";
+      mirror.appendChild(span);
+      const el = document.createElement("div");
+      el.className = "vim-cursor";
+      el.style.cssText = `position: fixed; pointer-events: none; z-index: 30;
+        left: ${r.left + span.offsetLeft - ta.scrollLeft}px; top: ${r.top + span.offsetTop - ta.scrollTop}px;
+        width: ${Math.round(fs * 0.6)}px; height: ${Math.round(lh)}px; background: var(--fg);`;
+      document.body.appendChild(el);
+      span.remove();
+    }
+    mirror.remove();
   }
 
   function snapshot() {
@@ -181,11 +230,58 @@
     }
   }
 
-  // motion dispatch: plain move, or feed the pending operator
+  // motion dispatch: plain move, operator target, or — in visual mode — extend the selection
   function motion(target, incl) {
     if (target === null || target === undefined) return;
+    if (vim.mode === "visual") { vim.vis.cur = target; return setVisSel(); }
     if (vim.pending) applyOp(vim.pending, target, incl);
     else setPos(target);
+  }
+
+  // ---- visual mode: v = charwise, V = linewise; d/x deletes, y copies ----
+  function setVisSel() {
+    const ta = vim.ta;
+    const [s0, s1] = visBounds();
+    ta.setSelectionRange(s0, s1, vim.vis.cur < vim.vis.anchor ? "backward" : "forward");
+    ta.focus();
+    updateCursorEl();   // keep the newline bars in sync while the selection moves
+  }
+
+  function visBounds() {
+    const v = vim.ta.value, a = vim.vis.anchor, c = vim.vis.cur;
+    if (vim.vis.type === "char") return [Math.min(a, c), Math.min(Math.max(a, c) + 1, v.length)];
+    const s0 = lineStart(v, Math.min(a, c));
+    const s1 = lineEnd(v, Math.max(a, c)) + (lineEnd(v, Math.max(a, c)) < v.length ? 1 : 0);
+    return [s0, s1];
+  }
+
+  function startVisual(type) {
+    const p = vim.ta.selectionStart;
+    vim.mode = "visual";
+    vim.vis = { type, anchor: p, cur: p };
+    setVisSel();
+    indicator();
+  }
+
+  function endVisual() {
+    const p = vim.vis ? vim.vis.cur : vim.ta.selectionStart;
+    vim.mode = "normal";
+    vim.vis = null;
+    setPos(p);
+    indicator();
+  }
+
+  function visualOp(op) {
+    const ta = vim.ta, v = ta.value;
+    const [s0, s1] = visBounds();
+    vim.yank = v.slice(s0, s1);
+    vim.mode = "normal";
+    vim.vis = null;
+    if (op === "y") { setPos(s0); return indicator(); }
+    snapshot();
+    ta.value = v.slice(0, s0) + v.slice(s1);
+    setPos(s0);
+    indicator();
   }
 
   const resetCounts = () => { vim.count = ""; vim.g = false; vim.z = false; vim.pending = vim.pending; indicator(); };
@@ -209,6 +305,7 @@
     cur.body = body;
     if (state.note) state.note.body = body;
     state.insert.initialBody = body;   // a later rebuild shows what was saved
+    vim.saved = body;   // and :q knows the buffer is clean again
     const el = document.getElementById("s-mid");
     if (el) el.textContent = "-- SAVED --";
     setTimeout(() => { if (vim) indicator(); }, 800);
@@ -216,8 +313,16 @@
 
   function runCmd(c) {
     if (c === "w") return save();
-    if (c === "q" || c === "wq") return quit(true);   // :q saves on the way out; ZQ discards
-    if (c === "q!") return quit(false);
+    if (c === "wq") return quit(true);    // explicit save on the way out
+    if (c === "q") {
+      if (vim && vim.ta.value !== vim.saved) {   // like vim: refuse to leave with unsaved changes
+        const el = document.getElementById("s-mid");
+        if (el) { el.textContent = "-- UNSAVED, :q! --"; setTimeout(() => { if (vim) indicator(); }, 1200); }
+        return;
+      }
+      return quit(false);
+    }
+    if (c === "q!") return quit(false);   // force: discard and leave
     const el = document.getElementById("s-mid");
     if (el) { el.textContent = "-- UNKNOWN --"; setTimeout(() => { if (vim) indicator(); }, 800); }
   }
@@ -225,9 +330,12 @@
   function detach() {
     if (!vim) return;
     vim.ta.removeEventListener("keydown", onKey);
+    if (scrollHook) { document.getElementById("main").removeEventListener("scroll", scrollHook); scrollHook = null; }
     vim = null;
     const el = document.getElementById("s-mid");
     if (el) el.textContent = "";
+    const cur = document.querySelectorAll(".vim-cursor");
+    cur.forEach(e => e.remove());
   }
 
   function onKey(e) {
@@ -242,12 +350,13 @@
   }
 
   function handleKey(k) {
-    const ta = vim.ta, s = ta.value, p = ta.selectionStart;
+    const ta = vim.ta, s = ta.value;
+    const p = vim.mode === "visual" ? vim.vis.cur : ta.selectionStart;   // visual: motions extend from the cursor, not the selection edge
     const n = () => parseInt(vim.count, 10) || 1;
 
     // : command line (w / q for now)
     if (vim.cmd !== null) {
-      if (k === "Enter") { const c = (vim.cmd || "").trim(); vim.cmd = null; runCmd(c); }
+      if (k === "Enter") { const c = (vim.cmd || "").trim(); vim.cmd = null; runCmd(c); return; }   // runCmd paints its own state
       else if (k === "Escape") vim.cmd = null;
       else if (k.length === 1) vim.cmd += k;
       return indicator();
@@ -259,10 +368,21 @@
       else if (k.length === 1) vim.search += k;
       return indicator();
     }
-    // waiting for the char of f/F/t/T
+    // waiting for the char of f/F/t/T, or the replacement of r
     if (vim.await) {
       const a = vim.await; vim.await = null;
       if (k === "Escape") return resetCounts();
+      if (a.type === "r") {
+        if (k.length === 1) {
+          const end = Math.min(p + (a.count || 1), s.length);
+          if (end > p) {
+            snapshot();
+            vim.ta.value = s.slice(0, p) + k.repeat(end - p) + s.slice(end);
+            setPos(end - 1);   // cursor parks on the last replaced char
+          }
+        }
+        return resetCounts();
+      }
       motion(mChar(s, p, k, a.back, a.till), a.type === "f");
       return resetCounts();
     }
@@ -271,6 +391,16 @@
     if (k === "0" && vim.count !== "") { vim.count += "0"; return indicator(); }
 
     const cnt = n();
+
+    // visual mode: verbs and toggles act on the selection; motions fall through below
+    if (vim.mode === "visual") {
+      if (k === "v" || k === "V" || k === "Escape") { endVisual(); return resetCounts(); }
+      if (k === "d" || k === "x") { visualOp("d"); return resetCounts(); }
+      if (k === "y") { visualOp("y"); return resetCounts(); }
+      if (k === ":") { vim.cmd = ""; return indicator(); }
+      if (["i", "a", "A", "I", "o", "O", "u", "p", "P", "D", "C", "c", "r", "Z", "Q", "/"].includes(k)) return;   // inert for now
+    }
+
     switch (k) {
       case "g": if (vim.g) motion(mLineN(s, cnt), false); else { vim.g = true; return indicator(); } break;
       case "G": motion(cnt > 1 ? mLineN(s, cnt) : mLastLineStart(s), false); break;
@@ -314,6 +444,9 @@
       case "P": paste(cnt, false); break;
       case "/": vim.search = ""; break;
       case ":": vim.cmd = ""; break;
+      case "v": startVisual("char"); break;
+      case "V": startVisual("line"); break;
+      case "r": vim.await = { type: "r", count: cnt }; return indicator();
       case "n": searchNext(cnt, false); break;
       case "N": searchNext(cnt, true); break;
       case "Z": if (vim.z) { quit(true); return; } else { vim.z = true; return indicator(); }
@@ -326,8 +459,10 @@
 
   window.vimOpen = (ta) => {
     if (vim) detach();
-    vim = { ta, mode: "normal", count: "", pending: null, await: null, search: null, cmd: null, pat: "", yank: "", undos: [], g: false, z: false };
+    vim = { ta, mode: "normal", count: "", pending: null, await: null, search: null, cmd: null, pat: "", yank: "", undos: [], g: false, z: false, saved: ta.value };
     ta.addEventListener("keydown", onKey);
+    scrollHook = () => updateCursorEl();   // keep the overlay bar glued during scrolling
+    document.getElementById("main").addEventListener("scroll", scrollHook, { passive: true });
     setPos(0);   // vim starts at the top
     indicator();
     const sr = document.getElementById("s-right");   // the "esc save & close" hint is wrong here
