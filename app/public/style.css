@@ -170,6 +170,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   font: inherit; font-size: 16px; line-height: 1.7; margin-top: 4px;
 }
 /* note-view target selection (j/k): inverse highlight like list rows; checkboxes get an outline */
+/* vim's block cursor: the one-character selection in the note editor, theme-inverted */
+#ins-body::selection { background: var(--sel-bg); color: var(--sel-fg); }
 #note .nsel { background: var(--sel-bg); color: var(--sel-fg); }
 #note input[type="checkbox"].nsel { outline: 2px solid var(--accent); outline-offset: 2px; }
 

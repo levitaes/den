@@ -159,7 +159,7 @@ function render() {
   // (touch devices show the plain action word: "add", not "a add")
   const hint = (k, label, touchLabel) => `<span data-key="${k}">${IS_TOUCH ? touchLabel : label}</span>`;
   $("s-right").innerHTML = state.insert
-    ? hint("Escape", "esc save & close", "save & close")
+    ? (typeof window.vimActive === "function" && window.vimActive() ? "" : hint("Escape", "esc save & close", "save & close"))
     : [
         hint("Escape", "esc back", "back"),
         hint("/", "/ search", "search"),
@@ -642,6 +642,15 @@ document.addEventListener("keydown", async (e) => {
         state.confirm = { label: `delete tag #${it.name}? [y/n]`, run: async () => { await api(`/api/tags/${encodeURIComponent(it.name)}`, { method: "DELETE" }); flash("tag deleted"); await reload(); } };
       }
       break;
+    }
+    case "V": {
+      // daring door: open the note body in vim mode (i stays lazy insert). No hint shown.
+      if (state.note && !state.insert) {
+        openInsert(state.note);
+        if (typeof vimOpen === "function") vimOpen($("ins-body"));
+      }
+      e.preventDefault();
+      return;   // no trailing render: it would rebuild the textarea and orphan the vim listener
     }
     case "i": {
       if (state.note) openInsert(state.note);   // insert only after a note is selected (opened)
