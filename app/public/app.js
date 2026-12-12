@@ -296,7 +296,7 @@ function runCmd(c) {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
     // same persistence as :stats — written after the surrounding renders, stays until the next input
-    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :logout"; });
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :logout   (touch: hold row=edit, hold tab=add)"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }
@@ -567,30 +567,13 @@ document.addEventListener("keydown", async (e) => {
     case "j": case "ArrowDown": state.idx = Math.min(list.length - 1, state.idx + n()); state.count = ""; state.gPending = false; break;
     case "k": case "ArrowUp": state.idx = Math.max(0, state.idx - n()); state.count = ""; state.gPending = false; break;
     case "h": case "ArrowLeft": {
-      if (state.note || state.tag || state.stack.length) { backOneLevel(); state.count = ""; break; }   // inside a note/tag: back a level like esc
+      if (state.note) break;   // inside a note: movement is blocked — esc first
       const i = VIEW_KEYS.indexOf(state.view);
       if (i > 0) setView(VIEW_KEYS[i - 1]);   // no wrap: stop at the first page
       state.count = ""; break;
     }
     case "l": case "ArrowRight": {
-      // inside a note, l walks the targets (selection first, scroll follows); with nothing to
-      // select it falls back to backing out, same as h
-      if (state.note) {
-        const targets = noteTargets();
-        if (targets.length) {
-          const step = n();
-          state.sel = state.sel === null ? 0 : ((state.sel + step) % targets.length + targets.length) % targets.length;
-          markNoteSel(targets);
-          targets[state.sel].scrollIntoView({ block: "nearest" });
-          state.count = ""; state.gPending = false;
-          break;
-        }
-      }
-      if (state.tag && !state.note) {
-        // inside a tag: l goes deeper — opens the selected note (h goes back)
-        if (items(state.view)[state.idx]) { state.count = ""; state.gPending = false; await activate(); break; }
-      }
-      if (state.note || state.tag || state.stack.length) { backOneLevel(); state.count = ""; break; }   // nothing to select/enter: back a level
+      if (state.note) break;   // inside a note: movement is blocked — esc first
       const i = VIEW_KEYS.indexOf(state.view);
       if (i < VIEW_KEYS.length - 1) setView(VIEW_KEYS[i + 1]);   // no wrap: stop at the last page
       state.count = ""; break;
@@ -697,9 +680,55 @@ $("pinput").addEventListener("keydown", (e) => {
 // don't let the browser navigate away when a file is dropped outside the zone while the form is open
 ["dragover", "drop"].forEach(ev => document.addEventListener(ev, (e) => { if (state.form) e.preventDefault(); }));
 $("f-save").onclick = saveForm;
+$("f-close").addEventListener("click", () => { if (state.form) { state.form = null; render(); } });   // the "esc to close" hint closes like esc
 $("form").addEventListener("click", (e) => {
   if (e.target === $("form")) { state.form = null; render(); }   // clicked the backdrop, not the card: close like esc
 });
+
+// touch long-press, no new elements: hold a row (~550ms) to edit it, hold a view tab to
+// add for that view. touch-only (pointerType), cancelled by movement so scrolling is never
+// hijacked; the tap that follows a completed hold is suppressed so only one action fires.
+let holdTimer = null, holdEl = null, holdFired = false;
+const holdClear = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; holdEl = null; };
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch" || !e.target.closest) return;
+  const el = e.target.closest(".row") || e.target.closest("#views span[data-v]");
+  if (!el) return;
+  holdFired = false;
+  holdEl = el;
+  const x0 = e.clientX, y0 = e.clientY;
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    holdFired = true;
+    if (holdEl.dataset.v !== undefined) {   // a view tab: add for that view
+      setView(holdEl.dataset.v);
+      openForm(null);
+    } else {                                // a row: edit that item (tag rows open the rename form)
+      const it = items(state.view)[+holdEl.dataset.i];
+      if (it) openForm(it);
+    }
+    holdEl = null;
+  }, 550);
+  const move = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) holdClear(); };
+  const up = () => {
+    holdClear();
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+    document.removeEventListener("pointercancel", up);
+  };
+  document.addEventListener("pointermove", move, { passive: true });
+  document.addEventListener("pointerup", up);
+  document.addEventListener("pointercancel", up);
+});
+// the click that follows a completed hold must not also open the row/tab: swallow it
+document.addEventListener("click", (e) => {
+  if (!holdFired) return;
+  holdFired = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+// iOS fires contextmenu mid-hold: suppress while the gesture is active
+document.addEventListener("contextmenu", (e) => { if (holdTimer || holdFired) e.preventDefault(); });
 
 // clicking a status-bar hint presses its vim key (same code path as the keyboard)
 for (const id of ["s-right", "s-msg"]) $(id).addEventListener("click", (e) => {

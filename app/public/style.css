@@ -30,7 +30,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 }
 #top .logo { color: var(--accent); font-weight: bold; letter-spacing: 2px; }
 #top .views { display: flex; gap: 12px; flex-wrap: wrap; }
-#top .views span { color: var(--dim); cursor: pointer; padding: 0 2px; }
+#top .views span { color: var(--dim); cursor: pointer; padding: 0 2px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #top .views span.on { color: var(--fg); border-bottom: 1px solid var(--accent); }
 #top .views .sep { color: #333; cursor: default; }
 #top .user { margin-left: auto; color: var(--dim); }
@@ -41,6 +41,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   padding: 6px 14px;
   cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;   /* keeps iOS quiet during long-press */
 }
 .row .ln { color: var(--dim); width: 4ch; flex: none; text-align: right; user-select: none; }
 .row .mark { color: var(--accent); width: 2ch; flex: none; }
@@ -145,6 +146,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   font: inherit; padding: 6px 16px; cursor: pointer;
 }
 .card .hint { color: var(--dim); font-size: 12px; margin-top: 10px; }
+#f-close { cursor: pointer; }
 #l-err { color: #ff6b6b; font-size: 12px; margin-top: 8px; min-height: 1em; }
 
 #form { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 10; }
