@@ -48,10 +48,11 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .row .name { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .row .url  { color: var(--dim); flex: none; max-width: 32%; overflow: hidden; text-overflow: ellipsis; }
 .row .desc { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.row .date { color: var(--dim); flex: none; margin-left: 8px; user-select: none; }
 .row .name.hl { color: var(--accent); }
 .row.sel .name.hl { color: var(--accent); }
 .row.sel { background: var(--sel-bg); color: var(--sel-fg); }
-.row.sel .url, .row.sel .desc, .row.sel .mark, .row.sel .ln { color: var(--sel-dim); }
+.row.sel .url, .row.sel .desc, .row.sel .mark, .row.sel .ln, .row.sel .date { color: var(--sel-dim); }
 .row.sel .ln { color: var(--accent); } /* the "0" on the focused row */
 
 #note { padding: 14px; line-height: 1.5; word-break: break-word; }
@@ -77,6 +78,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .note-body ol { padding-left: 2em; margin: 4px 0; }
 .note-body ul ul, .note-body ul ol, .note-body ol ul, .note-body ol ol { margin: 2px 0; }
 .note-body li.task { list-style: none; }
+.note-body .taskprog { color: var(--dim); font-size: 12px; }
+/* optional table of contents (:table) */
+.note-body .toc { border: 1px solid var(--line); padding: 8px 12px; margin: 0 0 12px; }
+.note-body .toc a { display: block; color: var(--dim); text-decoration: none; cursor: pointer; }
+.note-body .toc a:hover, .note-body .toc a:focus-visible { color: var(--fg); background: none; }
+.note-body .toc a.t1 { padding-left: 0; }
+.note-body .toc a.t2, .note-body .toc a.t3, .note-body .toc a.t4, .note-body .toc a.t5, .note-body .toc a.t6 { padding-left: 16px; }
+.note-body .toc a.t3, .note-body .toc a.t4, .note-body .toc a.t5, .note-body .toc a.t6 { padding-left: 32px; }
+.note-body .toc a.t4, .note-body .toc a.t5, .note-body .toc a.t6 { padding-left: 48px; }
+.note-body .toc a.t5, .note-body .toc a.t6 { padding-left: 64px; }
+.note-body .toc a.t6 { padding-left: 80px; }
 .note-body input[type="checkbox"] { accent-color: var(--accent); }
 .note-body a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .note-body a:hover, .note-body a:focus-visible { background: var(--fg); color: var(--bg); text-decoration: none; }

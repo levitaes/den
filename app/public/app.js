@@ -1,12 +1,11 @@
 // levitaes dashboard — OLED black SPA with vim navigation.
 // keys: gg G h j k l, counts (3j / 10k), Enter=open, Esc=back,
 //       / search (highlight + jump to first match, n/N cycles matches), : commands, f favorite, a add, e edit note, x delete (y/n confirm)
-const VIEW_KEYS = ["favorites", "explore", "tags", "notes", "reading", "archive"];
-const VIEW_LABELS = { favorites: "links", explore: "all", notes: "notes", tags: "tags", reading: "reading", archive: "archive" };
+const VIEW_KEYS = ["links", "tags", "notes", "reading", "archive", "bookmarks"];
 
 const state = {
   data: null,          // {user, links, notes, reading, archive}
-  view: "favorites",
+  view: "links",
   idx: 0,
   count: "",
   gPending: false,
@@ -46,25 +45,32 @@ const linkTags = (l) => (l.tags || "").split(",").map(t => t.trim().toLowerCase(
 
 function items(view) {
   const d = state.data;
-  if (view === "favorites") return d.links.filter(l => l.favorite).map(l => ({ kind: "link", ...l }));
-  if (view === "explore") return d.links.filter(l => !l.favorite).map(l => ({ kind: "link", ...l }));
-  if (view === "notes") return d.notes.map(n => ({ kind: "note", ...n }));
+  if (view === "links") return d.links.filter(l => l.favorite).map(l => ({ kind: "link", ...l }));
+  if (view === "bookmarks") return d.links.filter(l => !l.favorite).map(l => ({ kind: "link", ...l }));
+  if (view === "notes") return d.notes.filter(n => !n.deleted_at).map(n => ({ kind: "note", ...n }));
   if (view === "tags") {
     const all = [...d.links.map(l => ({ kind: "link", ...l })), ...d.notes.map(n => ({ kind: "note", ...n }))];
+    const live = (it) => !(it.kind === "note" && it.deleted_at);   // trashed notes exist only in #deleted
     const pinnedFirst = (its) => its.sort((a, b) => ((b.kind === "note" && b.pinned) ? 1 : 0) - ((a.kind === "note" && a.pinned) ? 1 : 0));
     if (state.tag) {
       // reserved folder: notes without any tag
       if (state.tag.toLowerCase() === "untagged")
-        return pinnedFirst(all.filter(it => it.kind === "note" && linkTags(it).length === 0));
+        return pinnedFirst(all.filter(it => it.kind === "note" && !it.deleted_at && linkTags(it).length === 0));
+      // reserved folder: soft-deleted notes (purge at 30 days; deleting here is final)
+      if (state.tag.toLowerCase() === "deleted")
+        return all.filter(it => it.kind === "note" && it.deleted_at)
+                  .sort((a, b) => b.deleted_at - a.deleted_at);   // most recently deleted first
       // pinned notes float to the top of their folder (stable sort keeps the rest in place)
-      return pinnedFirst(all.filter(it => linkTags(it).includes(state.tag.toLowerCase())));
+      return pinnedFirst(all.filter(it => live(it) && linkTags(it).includes(state.tag.toLowerCase())));
     }
     const counts = {};
-    for (const it of all) for (const t of linkTags(it)) counts[t] = (counts[t] || 0) + 1;
+    for (const it of all) { if (!live(it)) continue; for (const t of linkTags(it)) counts[t] = (counts[t] || 0) + 1; }
     const folders = new Set([...(d.tags || []).map(t => t.toLowerCase()), ...Object.keys(counts)]);
     const list = [...folders].sort().map(t => ({ kind: "tag", name: t, count: counts[t] || 0 }));
-    const nUntagged = d.notes.filter(n => linkTags(n).length === 0).length;
-    if (nUntagged) list.unshift({ kind: "tag", name: "untagged", count: nUntagged, untagged: true });
+    const nUntagged = d.notes.filter(n => linkTags(n).length === 0 && !n.deleted_at).length;
+    if (nUntagged) list.push({ kind: "tag", name: "untagged", count: nUntagged, untagged: true });   // bottom, above #deleted
+    const nDeleted = d.notes.filter(n => n.deleted_at).length;
+    if (nDeleted) list.push({ kind: "tag", name: "deleted", count: nDeleted, deleted: true });       // very bottom
     return list;
   }
   if (view === "reading") return d.reading.map(r => ({ kind: "read", ...r }));
@@ -79,14 +85,25 @@ function matchIdx(list) {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// relative age for rows: minutes/hours/days, then "Mon 12" once it's older than a month
+// (links: added — created_at; notes: last edited — updated_at)
+const rel = (ts) => {
+  if (!ts) return "";
+  const d = Date.now() - ts;
+  if (d < 3600000) return Math.max(1, Math.round(d / 60000)) + "m";
+  if (d < 86400000) return Math.round(d / 3600000) + "h";
+  if (d < 30 * 86400000) return Math.round(d / 86400000) + "d";
+  return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
 // note bodies are rendered by markdownParser.js (loaded before this file);
 // md() escapes HTML and linkifies bare URLs — see markdownParser.js for the subset it supports.
 
 function render() {
   if (!state.data) return;
   $("views").innerHTML = VIEW_KEYS.map((v, i) =>
-    (i === 2 || i === 4 ? `<span class="sep">│</span>` : "") +   // groups: links all │ tags notes │ reading archive
-    `<span data-v="${v}" class="${v === state.view ? "on" : ""}">${VIEW_LABELS[v]}</span>`).join("");
+    (i === 1 || i === 3 || i === 5 ? `<span class="sep">│</span>` : "") +   // groups: links │ tags notes │ reading archive │ bookmarks
+    `<span data-v="${v}" class="${v === state.view ? "on" : ""}">${v}</span>`).join("");
   document.querySelectorAll("#views span").forEach(s =>
     s.onclick = () => { setView(s.dataset.v); render(); });
   $("user").textContent = `${state.data.user} ${state.data.session_days}d`;
@@ -113,13 +130,18 @@ function render() {
           if (it.kind === "tag") {
             mark = "#";
             name = "#" + it.name;
-            desc = it.untagged ? `${it.count} note${it.count === 1 ? "" : "s"} without a tag` : `${it.count} link${it.count === 1 ? "" : "s"}`;
+            desc = it.untagged ? `${it.count} note${it.count === 1 ? "" : "s"} without a tag`
+              : it.deleted ? `${it.count} deleted note${it.count === 1 ? "" : "s"}, purge at 30d`
+              : `${it.count} link${it.count === 1 ? "" : "s"}`;
           } else if (it.kind === "link") {
             mark = it.favorite ? "★" : " ";
             name = it.name; url = it.url; desc = it.description;
           } else if (it.kind === "note") {
             mark = it.pinned ? "★" : " ";
-            name = it.title; desc = (it.body || "").split("\n")[0];
+            name = it.title;
+            desc = it.deleted_at
+              ? `deleted ${Math.max(1, Math.round((Date.now() - it.deleted_at) / 86400000))}d ago, purge at 30d`
+              : (it.body || "").split("\n")[0];
           } else {
             mark = it.archived ? "✕" : "◷";
             name = it.title; url = it.url;
@@ -134,7 +156,8 @@ function render() {
             <span class="mark">${mark}</span>
             <span class="name"${hl}>${esc(name)}</span>
             <span class="url">${esc(url)}</span>
-            <span class="desc">${esc(desc)}</span></div>`;
+            <span class="desc">${esc(desc)}</span>
+            <span class="date">${esc(rel(it.created_at || it.updated_at))}</span></div>`;
         }).join("");
     main.querySelectorAll(".row").forEach(r =>
       r.onclick = () => { state.idx = +r.dataset.i; activate(); });
@@ -144,14 +167,15 @@ function render() {
 
   const list = items(state.view);
   const nMatch = state.filter ? matchIdx(list).length : list.length;
-  const viewName = VIEW_LABELS[state.view] + (state.view === "tags" && state.tag ? " / #" + state.tag : "");
+  const viewName = state.view + (state.view === "tags" && state.tag ? " / #" + state.tag : "");
   $("s-left").textContent = `${viewName}${state.filter ? " /" + state.filter : ""} ${list.length} items${state.filter ? ` ${nMatch} matches` : ""} #${state.idx + 1}`;
   $("s-mid").textContent = state.count || (state.gPending ? "g" : "");
   $("s-msg").innerHTML = state.confirm
     ? `${esc(state.confirm.label.replace(/\s*\[y\/n\]$/, ""))} [<span data-key="y">y</span>/<span data-key="n">n</span>]`   // y/n are clickable
     : state.msg;
-  // "f fav" only where favoriting exists: links (links/all) and notes — not folders, not reading
-  const canFav = state.view === "favorites" || state.view === "explore" || state.view === "notes" || (state.view === "tags" && !!state.tag);
+  // "f fav" only where favoriting exists: links (links/bookmarks) and notes — not folders, not reading
+  const inTrash = state.view === "tags" && (state.tag || "").toLowerCase() === "deleted";
+  const canFav = (state.view === "links" || state.view === "bookmarks" || state.view === "notes" || (state.view === "tags" && !!state.tag)) && !inTrash;
   const cur = state.note || list[state.idx];
   const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
   // status hints are clickable in both versions — each span presses its vim key
@@ -163,6 +187,7 @@ function render() {
         hint("/", "/ search"),
         hint(":", ": cmd"),
         ...(canFav ? [hint("f", "f fav")] : []),
+        ...(inTrash && !state.note ? [hint("u", "u restore")] : []),
         ...(canIns ? [hint("i", "i insert")] : []),
         hint("a", "a add"),
         hint("e", "e edit"),
@@ -199,7 +224,8 @@ function backOneLevel() {
 }
 
 // ---- note view targets: links, images, task checkboxes (j/k selection, Enter acts) ----
-const noteTargets = () => [...main.querySelectorAll("#note a, #note input[data-task]")];
+// toc entries (a[data-toc]) are mouse/touch only — they're excluded from the j/k walk
+const noteTargets = () => [...main.querySelectorAll("#note a:not([data-toc]), #note input[data-task]")];
 
 function markNoteSel(targets = noteTargets()) {
   targets.forEach(el => el.classList.remove("nsel"));
@@ -292,11 +318,16 @@ function runCmd(c) {
       const fmt = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + "G" : Math.round(b / 1e6) + "MB";
       $("s-msg").textContent = `cpu ${s.cpu}% | ram ${fmt(s.memUsed)}/${fmt(s.memTotal)} | disk ${fmt(s.diskUsed)}/${fmt(s.diskTotal)}`;
     });
+  } else if (cmd === "table") {
+    // global toggle for the table of contents (on by default; notes with any heading get one)
+    const off = (() => { try { return localStorage.getItem("table") === "off"; } catch { return false; } })();
+    try { localStorage.setItem("table", off ? "on" : "off"); } catch {}
+    flash("table: " + (off ? "on" : "off"));
   } else if (cmd === "logout") {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
     // same persistence as :stats — written after the surrounding renders, stays until the next input
-    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :logout   (touch: hold row=edit, hold tab=add)"; });
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :table  :help  :logout   (touch: hold row=edit, hold tab=add)"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }
@@ -336,7 +367,7 @@ function openForm(item) {
     kind,
     editId: item ? item.id : null,
     editName: item && item.kind === "tag" ? item.name : null,   // folder rename: original name
-    favorite: item ? !!item.favorite : state.view === "favorites",
+    favorite: item ? !!item.favorite : state.view === "links",
     archived,   // read items: target the archive instead of the reading list
     queue: [],
   };
@@ -616,13 +647,25 @@ document.addEventListener("keydown", async (e) => {
       }
       break;
     }
+    case "u": {
+      // restore — only in the reserved #deleted folder
+      const it = list[state.idx];
+      if (state.view === "tags" && (state.tag || "").toLowerCase() === "deleted" && it && it.kind === "note" && it.deleted_at) {
+        await api(`/api/notes/${it.id}/restore`, { method: "POST" });
+        flash("restored");
+        await reload();
+      }
+      break;
+    }
     case "x": {
       const it = list[state.idx];
       if (!it) break;
       if (it.kind === "link") {
         state.confirm = { label: `delete link '${it.name}'? [y/n]`, run: async () => { await api(`/api/links/${it.id}`, { method: "DELETE" }); flash("link deleted"); await reload(); } };
       } else if (it.kind === "note") {
-        state.confirm = { label: `delete note '${it.title}'? [y/n]`, run: async () => { await api(`/api/notes/${it.id}`, { method: "DELETE" }); flash("note deleted"); await reload(); } };
+        state.confirm = it.deleted_at
+          ? { label: `purge '${it.title}'? final [y/n]`, run: async () => { await api(`/api/notes/${it.id}`, { method: "DELETE" }); flash("purged"); await reload(); } }
+          : { label: `delete note '${it.title}'? [y/n]`, run: async () => { await api(`/api/notes/${it.id}`, { method: "DELETE" }); flash("moved to #deleted"); await reload(); } };
       } else if (state.view === "reading") {
         state.confirm = { label: `archive '${it.title}'? [y/n]`, run: async () => { await api(`/api/reading/${it.id}/archive`, { method: "POST" }); flash("archived"); await reload(); } };
       } else if (state.view === "archive") {
@@ -729,6 +772,18 @@ document.addEventListener("click", (e) => {
 }, true);
 // iOS fires contextmenu mid-hold: suppress while the gesture is active
 document.addEventListener("contextmenu", (e) => { if (holdTimer || holdFired) e.preventDefault(); });
+
+// guard: closing the tab with an unsaved note buffer asks first (the browser shows its own
+// "changes may not be saved" dialog — custom text is no longer allowed in modern browsers).
+// initialBody is the last-saved state in both editors (:w updates it), so this covers
+// lazy insert and vim alike.
+window.addEventListener("beforeunload", (e) => {
+  const ta = $("ins-body");
+  if (state.insert && ta && ta.value !== state.insert.initialBody) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 // clicking a status-bar hint presses its vim key (same code path as the keyboard)
 for (const id of ["s-right", "s-msg"]) $(id).addEventListener("click", (e) => {

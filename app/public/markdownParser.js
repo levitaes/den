@@ -64,13 +64,20 @@
   function md(text) {
     const lines = String(text || "").split("\n");
     let out = "", i = 0, taskIdx = 0;
+    const toc = [];   // {lvl, text} — collected for the table of contents; on by default
     const stack = [];   // open lists: { indent, tag, liOpen }
+
+    let tally = null;   // { done, total } — task progress for the current list run
 
     const closeLists = () => {
       while (stack.length) {
         const l = stack.pop();
         if (l.liOpen) out += "</li>";
         out += "</" + l.tag + ">";
+      }
+      if (tally && tally.total) {
+        out += `<span class="taskprog">${tally.done}/${tally.total}</span>\n`;
+        tally = null;
       }
     };
 
@@ -117,7 +124,9 @@
       if (h) {
         closeLists();
         const lvl = h[1].length;
-        out += "<h" + lvl + ">" + inline(h[2].trim()) + "</h" + lvl + ">";
+        const id = "mdh-" + toc.length;
+        toc.push({ lvl, text: h[2].trim() });
+        out += `<h${lvl} id="${id}">` + inline(h[2].trim()) + `</h${lvl}>`;
         i++;
         continue;
       }
@@ -137,6 +146,9 @@
         const t = it[4].match(TASK);
         openItem(indent, tag, t ? "task" : null);
         if (t) {
+          if (!tally) tally = { done: 0, total: 0 };
+          tally.total++;
+          if (t[1] !== " ") tally.done++;
           out += `<input type="checkbox" data-task="${taskIdx++}"${t[1] === " " ? "" : " checked"}> ` + inline(t[2]);
         } else {
           out += inline(it[4]);
@@ -149,6 +161,14 @@
       i++;
     }
     closeLists();
+    // table of contents (:table toggle; on by default): any note with at least one heading.
+    // the note's own title never appears unless the body restates it as a heading.
+    const tocOff = (() => { try { return localStorage.getItem("table") === "off"; } catch { return false; } })();
+    if (toc.length >= 1 && !tocOff) {
+      const entries = toc.map((t, idx) =>
+        `<a data-toc="mdh-${idx}" class="t${t.lvl}">${esc(t.text)}</a>`).join("");
+      out = `<div class="toc">${entries}</div>` + out;
+    }
     return out;
   }
 
@@ -180,6 +200,16 @@
         await reload();               // refetch + re-render the note view
       })
       .catch(() => { cb.checked = !cb.checked; });   // save failed: undo the visual toggle
+  });
+
+  // TOC entries jump to their heading inside the scrolling note pane (hash navigation can't:
+  // the pane scrolls, not the window)
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[data-toc]") : null;
+    if (!a) return;
+    e.preventDefault();
+    const h = document.getElementById(a.dataset.toc);
+    if (h) h.scrollIntoView({ block: "start" });
   });
 
   window.md = md;

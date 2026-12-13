@@ -15,6 +15,7 @@ const readConfig = () => JSON.parse(readFileSync(join(APP, "config.json"), "utf8
 
 const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode=WAL;");
+try { db.exec("ALTER TABLE notes ADD COLUMN deleted_at INTEGER"); } catch {}   // trash: soft-deleted notes, purged after 30 days
 db.exec(`
 CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -237,6 +238,14 @@ async function api(req, path) {
   const now = Date.now();
 
   if (path === "/api/data" && method === "GET") {
+    // purge trashed notes past 30 days — their images go with them (lazy sweep, like the reading list)
+    const cutoff = Date.now() - 30 * 86400000;
+    for (const s of db.query("SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at<=?").all(cutoff)) {
+      const imgs = db.query("SELECT filename FROM note_images WHERE note_id=?").all(s.id);
+      db.query("DELETE FROM note_images WHERE note_id=?").run(s.id);
+      for (const im of imgs) { try { unlinkSync(join(UPLOADS, im.filename)); } catch {} }
+      db.query("DELETE FROM notes WHERE id=?").run(s.id);
+    }
     const links = db.query("SELECT * FROM links WHERE username=? ORDER BY favorite DESC, name COLLATE NOCASE").all(user);
     const notes = db.query("SELECT * FROM notes WHERE username=? ORDER BY pinned DESC, updated_at DESC").all(user);
     const imgs = db.query("SELECT ni.id, ni.note_id, ni.mime, ni.size FROM note_images ni JOIN notes n ON n.id=ni.note_id WHERE n.username=?").all(user);
@@ -344,6 +353,13 @@ async function api(req, path) {
 
   m = path.match(/^\/api\/notes\/(\d+)$/);
   if (m && method === "DELETE") {
+    // first delete: soft — the note moves to the reserved #deleted folder for 30 days.
+    // deleting an already-trashed note purges it for real (images included).
+    const trash = db.query("SELECT deleted_at FROM notes WHERE id=? AND username=?").get(+m[1], user);
+    if (trash && !trash.deleted_at) {
+      db.query("UPDATE notes SET deleted_at=? WHERE id=? AND username=?").run(now, +m[1], user);
+      return json({ ok: true });
+    }
     const imgs = db.query("SELECT filename FROM note_images WHERE note_id=?").all(+m[1]);
     db.query("DELETE FROM note_images WHERE note_id=?").run(+m[1]);
     for (const im of imgs) { try { unlinkSync(join(UPLOADS, im.filename)); } catch {} }
@@ -416,6 +432,12 @@ async function api(req, path) {
       db.query("DELETE FROM note_images WHERE id=?").run(+m[1]);
       try { unlinkSync(join(UPLOADS, row.filename)); } catch {}
     }
+    return json({ ok: true });
+  }
+
+  m = path.match(/^\/api\/notes\/(\d+)\/restore$/);
+  if (m && method === "POST") {
+    db.query("UPDATE notes SET deleted_at=NULL WHERE id=? AND username=?").run(+m[1], user);
     return json({ ok: true });
   }
 
