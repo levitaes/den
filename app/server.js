@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS tags(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE(username, name));
+CREATE TABLE IF NOT EXISTS note_hist(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  note_id INTEGER NOT NULL, username TEXT NOT NULL,
+  body TEXT NOT NULL, ts INTEGER NOT NULL);
 `);
 
 // migrate: notes table gains tags column
@@ -178,7 +182,7 @@ function staticFile(path) {
   return new Response(Bun.file(file), {
     headers: {
       "Content-Type": MIME[ext] || "application/octet-stream",
-      "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=86400",
+      "Cache-Control": "no-cache",   // the app files change on every deploy — always revalidate
     },
   });
 }
@@ -246,6 +250,8 @@ async function api(req, path) {
       for (const im of imgs) { try { unlinkSync(join(UPLOADS, im.filename)); } catch {} }
       db.query("DELETE FROM notes WHERE id=?").run(s.id);
     }
+    // undo history retires after a day
+    db.query("DELETE FROM note_hist WHERE ts<=?").run(Date.now() - 24 * 86400000);
     const links = db.query("SELECT * FROM links WHERE username=? ORDER BY favorite DESC, name COLLATE NOCASE").all(user);
     const notes = db.query("SELECT * FROM notes WHERE username=? ORDER BY pinned DESC, updated_at DESC").all(user);
     const imgs = db.query("SELECT ni.id, ni.note_id, ni.mime, ni.size FROM note_images ni JOIN notes n ON n.id=ni.note_id WHERE n.username=?").all(user);
@@ -438,6 +444,30 @@ async function api(req, path) {
   m = path.match(/^\/api\/notes\/(\d+)\/restore$/);
   if (m && method === "POST") {
     db.query("UPDATE notes SET deleted_at=NULL WHERE id=? AND username=?").run(+m[1], user);
+    return json({ ok: true });
+  }
+
+  // undo history: append-only log of note body states (24h retention, capped per note)
+  m = path.match(/^\/api\/notes\/(\d+)\/hist$/);
+  if (m && method === "GET") {
+    const states = db.query(
+      "SELECT body, ts FROM note_hist WHERE note_id=? AND username=? ORDER BY id DESC LIMIT 500"
+    ).all(+m[1], user).reverse();
+    return json({ states });
+  }
+  if (m && method === "POST") {
+    const b = await body();
+    const nb = String(b.body ?? "").slice(0, 20000);
+    const last = db.query(
+      "SELECT body FROM note_hist WHERE note_id=? AND username=? ORDER BY id DESC LIMIT 1"
+    ).get(+m[1], user);
+    if (!last || last.body !== nb) {   // unchanged bodies never append
+      db.query("INSERT INTO note_hist(note_id, username, body, ts) VALUES(?,?,?,?)").run(+m[1], user, nb, now);
+      db.query(
+        `DELETE FROM note_hist WHERE note_id=? AND username=? AND id NOT IN
+         (SELECT id FROM note_hist WHERE note_id=? AND username=? ORDER BY id DESC LIMIT 500)`
+      ).run(+m[1], user, +m[1], user);
+    }
     return json({ ok: true });
   }
 

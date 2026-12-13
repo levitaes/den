@@ -111,32 +111,39 @@
       const f = line.match(FENCE);
       if (f) {
         closeLists();
+        const f0 = i;   // the fence line itself is addressable (click the pre, edit the ```)
         const closer = new RegExp("^\\s*" + (f[1][0] === "`" ? "`" : "~") + "{" + f[1].length + ",}\\s*$");
         i++;
         const buf = [];
         while (i < lines.length && !closer.test(lines[i])) buf.push(lines[i++]);
         if (i < lines.length) i++;   // consume the closing fence if present
-        out += "<pre><code>" + esc(buf.join("\n")) + "</code></pre>";
+        // each code line is its own addressable span, so clicking inside a block edits that line
+        out += `<pre class="ll" data-l="${f0}"><code>` +
+          buf.map((b, k) => `<span class="ll" data-l="${f0 + 1 + k}">${esc(b)}</span>`).join("\n") +
+          "</code></pre>";
         continue;
       }
-      if (HR.test(line)) { closeLists(); out += "<hr>"; i++; continue; }
+      if (HR.test(line)) { closeLists(); out += `<hr class="ll" data-l="${i}">`; i++; continue; }
       const h = line.match(HEADING);
       if (h) {
         closeLists();
         const lvl = h[1].length;
         const id = "mdh-" + toc.length;
         toc.push({ lvl, text: h[2].trim() });
-        out += `<h${lvl} id="${id}">` + inline(h[2].trim()) + `</h${lvl}>`;
+        out += `<h${lvl} id="${id}"><span class="ll" data-l="${i}">` + inline(h[2].trim()) + `</span></h${lvl}>`;
         i++;
         continue;
       }
       const q = line.match(QUOTE);
       if (q) {
         closeLists();
+        const q0 = i;
         const buf = [];
         let m2;
         while (i < lines.length && (m2 = lines[i].match(QUOTE))) { buf.push(m2[1]); i++; }
-        out += "<blockquote>" + buf.map(b => inline(b) + "\n").join("") + "</blockquote>";
+        out += "<blockquote>" +
+          buf.map((b, k) => `<span class="ll" data-l="${q0 + k}">` + inline(b) + `</span>\n`).join("") +
+          "</blockquote>";
         continue;
       }
       const it = line.match(ITEM);
@@ -149,15 +156,16 @@
           if (!tally) tally = { done: 0, total: 0 };
           tally.total++;
           if (t[1] !== " ") tally.done++;
-          out += `<input type="checkbox" data-task="${taskIdx++}"${t[1] === " " ? "" : " checked"}> ` + inline(t[2]);
+          out += `<input type="checkbox" data-task="${taskIdx++}"${t[1] === " " ? "" : " checked"}> ` +
+            `<span class="ll" data-l="${i}">` + inline(t[2]) + `</span>`;
         } else {
-          out += inline(it[4]);
+          out += `<span class="ll" data-l="${i}">` + inline(it[4]) + `</span>`;
         }
         i++;
         continue;
       }
       closeLists();
-      out += inline(line) + "\n";
+      out += `<span class="ll" data-l="${i}">` + inline(line) + `</span>\n`;
       i++;
     }
     closeLists();
@@ -193,6 +201,7 @@
     const cur = state.data.notes.find(n => n.id === id);
     if (!cur) return;
     const newBody = toggleTask(cur.body, +cb.dataset.task);
+    if (typeof window.histAppend === "function") window.histAppend(id, newBody);   // undo history
     api(`/api/notes/${id}`, { method: "PUT", body: { title: cur.title, body: newBody, tags: cur.tags } })
       .then(async () => {
         cur.body = newBody;           // keep local view in sync until the reload lands

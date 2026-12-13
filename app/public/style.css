@@ -58,6 +58,15 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #note { padding: 14px; line-height: 1.5; word-break: break-word; }
 #note > h2 { color: var(--accent); font-size: 20px; margin-bottom: 10px; }   /* direct child only: the title */
 .note-body { white-space: pre-wrap; }
+/* live editor: lines show a caret cursor on hover (desktop), the raw line reads as source */
+@media (pointer: fine) { .note-body .ll { cursor: text; } }
+.note-body .ll-edit {
+  width: 100%; min-height: 0; border: 0; padding: 0; margin: 0; resize: none; overflow: hidden;
+  background: transparent; color: var(--fg);
+  font: inherit; line-height: inherit;   /* exactly as tall as the line it replaces */
+  vertical-align: top;
+  outline: 1px solid var(--line); outline-offset: 2px;
+}
 .note-body ul { padding-left: 1.5em; margin: 4px 0; }
 .note-body li { margin: 1px 0; }
 .note-body strong { font-weight: bold; }
@@ -73,8 +82,13 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .note-body h1 { color: var(--accent); font-size: 20px; font-weight: bold; margin: 14px 0 4px; }
 .note-body h2 { color: var(--accent); font-size: 18px; font-weight: bold; margin: 12px 0 4px; }
 .note-body h3, .note-body h4, .note-body h5, .note-body h6 {
-  color: var(--accent); font-size: 16px; font-weight: bold; margin: 10px 0 4px;
-}
+  color: var(--accent); font-size: 16px; font-weight: bold; margin: 10px 0 4px; }
+/* while a line edits, its markdown rendering steps aside: the raw source shows plain */
+.note-body li.ll-editing { list-style: none; }
+.note-body li.ll-editing > input { display: none; }
+.note-body :is(h1, h2, h3, h4, h5, h6).ll-editing, .note-body blockquote.ll-editing {
+  font-size: inherit; font-weight: normal; color: var(--fg);
+  border-left-color: transparent; }
 .note-body ol { padding-left: 2em; margin: 4px 0; }
 .note-body ul ul, .note-body ul ol, .note-body ol ul, .note-body ol ol { margin: 2px 0; }
 .note-body li.task { list-style: none; }
@@ -170,7 +184,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   font: inherit; font-size: 16px; line-height: 1.7; margin-top: 4px;
 }
 /* note-view target selection (j/k): inverse highlight like list rows; checkboxes get an outline */
-/* vim's block cursor: the one-character selection in the note editor, theme-inverted */
+/* selection in the note editor, theme-inverted */
 #ins-body::selection { background: var(--sel-bg); color: var(--sel-fg); }
 #note .nsel { background: var(--sel-bg); color: var(--sel-fg); }
 #note input[type="checkbox"].nsel { outline: 2px solid var(--accent); outline-offset: 2px; }

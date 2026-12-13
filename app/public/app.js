@@ -1,4 +1,4 @@
-// levitaes dashboard — OLED black SPA with vim navigation.
+// levitaes dashboard — OLED black SPA with keyboard-first navigation.
 // keys: gg G h j k l, counts (3j / 10k), Enter=open, Esc=back,
 //       / search (highlight + jump to first match, n/N cycles matches), : commands, f favorite, a add, e edit note, x delete (y/n confirm)
 const VIEW_KEYS = ["links", "tags", "notes", "reading", "archive", "bookmarks"];
@@ -119,6 +119,7 @@ function render() {
     const t = $("ins-body");
     if (t) { t.value = state.insert.initialBody; t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
     markNoteSel();   // re-apply the j/k selection highlight after a rebuild
+    if (window.noteOpen) window.noteOpen(state.note.id, state.note.body);   // live editor: seed undo history
   } else {
     const list = items(state.view);
     const ms = new Set(matchIdx(list));
@@ -178,10 +179,10 @@ function render() {
   const canFav = (state.view === "links" || state.view === "bookmarks" || state.view === "notes" || (state.view === "tags" && !!state.tag)) && !inTrash;
   const cur = state.note || list[state.idx];
   const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
-  // status hints are clickable in both versions — each span presses its vim key
+  // status hints are clickable — each span presses its key
   const hint = (k, label) => `<span data-key="${k}">${label}</span>`;
   $("s-right").innerHTML = state.insert
-    ? (typeof window.vimActive === "function" && window.vimActive() ? "" : hint("Escape", "esc save & close"))
+    ? hint("Escape", "esc save & close")
     : [
         hint("Escape", "esc back"),
         hint("/", "/ search"),
@@ -348,6 +349,7 @@ async function closeInsert(save) {
   if (save && ins) {
     const cur = state.data.notes.find(n => n.id === ins.id);
     if (!cur) return;
+    if (typeof window.histAppend === "function") window.histAppend(ins.id, body);   // undo history
     await api(`/api/notes/${ins.id}`, { method: "PUT", body: { title: cur.title, body, tags: cur.tags } });
     await reload();
     if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
@@ -466,7 +468,10 @@ async function saveForm() {
     const body = $("f-1").value;
     const tags = $("f-3") ? $("f-3").value : "";
     let noteId = f.editId;
-    if (f.editId) await api(`/api/notes/${f.editId}`, { method: "PUT", body: { title, body, tags } });
+    if (f.editId) {
+      if (typeof window.histAppend === "function") window.histAppend(f.editId, body);   // undo history
+      await api(`/api/notes/${f.editId}`, { method: "PUT", body: { title, body, tags } });
+    }
     else { const r = await api("/api/notes", { method: "POST", body: { title, body, tags } }); noteId = r.id; }
     let uploaded = 0;
     for (const file of (f.queue || [])) {
@@ -535,6 +540,18 @@ document.addEventListener("keydown", async (e) => {
     e.preventDefault(); render(); return;
   }
   if (!state.data) return;
+  // undo/redo on the OS binding (⌘z / ctrl+z; shift or ctrl+y to redo), backed by the
+  // note history. in the browsing state; inside an edit box the box owns its keys and
+  // the browser's native box-undo runs instead
+  if ((e.metaKey || e.ctrlKey) && !e.altKey &&
+      (e.key.toLowerCase() === "z" || (e.ctrlKey && e.key.toLowerCase() === "y"))) {
+    if (state.note && !state.insert && window.noteUndo) {
+      e.preventDefault();
+      if (e.shiftKey || (e.ctrlKey && e.key.toLowerCase() === "y")) await window.noteRedo();
+      else await window.noteUndo();
+    }
+    return;
+  }
   // vim-style half-viewport jumps: ctrl+d down, ctrl+u up — no macOS Firefox collision
   // (ctrl+d/ctrl+u are unbound there; both are preventDefault-able anyway)
   if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "d" || e.key === "u")) {
@@ -675,15 +692,6 @@ document.addEventListener("keydown", async (e) => {
       }
       break;
     }
-    case "V": {
-      // daring door: open the note body in vim mode (i stays lazy insert). No hint shown.
-      if (state.note && !state.insert) {
-        openInsert(state.note);
-        if (typeof vimOpen === "function") vimOpen($("ins-body"));
-      }
-      e.preventDefault();
-      return;   // no trailing render: it would rebuild the textarea and orphan the vim listener
-    }
     case "i": {
       if (state.note) openInsert(state.note);   // insert only after a note is selected (opened)
       break;
@@ -704,7 +712,7 @@ document.addEventListener("keydown", async (e) => {
   render();
 });
 
-// prompt input handles its own keys (stopPropagation so vim keys don't fire while typing)
+// prompt input handles its own keys (stopPropagation so shortcuts don't fire while typing)
 $("pinput").addEventListener("keydown", (e) => {
   e.stopPropagation();
   if (e.key === "Enter") { e.preventDefault(); closePrompt(true); }
@@ -776,8 +784,9 @@ document.addEventListener("contextmenu", (e) => { if (holdTimer || holdFired) e.
 // guard: closing the tab with an unsaved note buffer asks first (the browser shows its own
 // "changes may not be saved" dialog — custom text is no longer allowed in modern browsers).
 // initialBody is the last-saved state in both editors (:w updates it), so this covers
-// lazy insert and vim alike.
+// the insert editor.
 window.addEventListener("beforeunload", (e) => {
+  if (window.liveCommit) window.liveCommit();   // fluid edits autosave; land what we can on close
   const ta = $("ins-body");
   if (state.insert && ta && ta.value !== state.insert.initialBody) {
     e.preventDefault();
@@ -785,7 +794,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 
-// clicking a status-bar hint presses its vim key (same code path as the keyboard)
+// clicking a status-bar hint presses its key (same code path as the keyboard)
 for (const id of ["s-right", "s-msg"]) $(id).addEventListener("click", (e) => {
   const s = e.target.closest("span[data-key]");
   if (!s) return;
