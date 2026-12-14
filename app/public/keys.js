@@ -17,32 +17,46 @@ function noteEnter() {
 
 // :command history — persisted in localStorage, cycled with ↑/↓ while the command prompt is open
 
+// exclusive key phases, in order: whichever one claims the key, the rest never see it.
+// a new phase goes into PHASES, above the bindings — the loop enforces the return.
+const promptKey = (e) => {
+  if (!state.prompt) return false;
+  if (e.key === "Enter") { e.preventDefault(); closePrompt(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closePrompt(false); }
+  return true;
+};
+
+const formKey = (e) => {
+  if (!state.form) return false;
+  if (e.key === "Escape") { e.preventDefault(); state.form = null; render(); }
+  // enter submits from any field; validation lives in saveForm (title / url / name+url).
+  // shift+enter in a textarea still inserts a newline; enter on a button clicks it natively.
+  else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && !(e.shiftKey && e.target.tagName === "TEXTAREA")) {
+    e.preventDefault();
+    saveForm();
+  }
+  return true;
+};
+
+const insertKey = (e) => {
+  if (!state.insert) return false;
+  // fullscreen body editor: every key types into the textarea; esc (or ctrl/⌘+enter) saves & closes
+  if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeInsert(true); }
+  return true;
+};
+
+const confirmKey = (e) => {
+  if (!state.confirm) return false;
+  if (e.key === "y") { const c = state.confirm; state.confirm = null; c.run(); }   // run() reloads and renders itself
+  else if (e.key === "n" || e.key === "Escape") { state.confirm = null; flash("cancelled"); }
+  e.preventDefault(); render();
+  return true;
+};
+
+const PHASES = [promptKey, formKey, insertKey, confirmKey];
+
 document.addEventListener("keydown", async (e) => {
-  if (state.prompt) {
-    if (e.key === "Enter") { e.preventDefault(); closePrompt(true); }
-    else if (e.key === "Escape") { e.preventDefault(); closePrompt(false); }
-    return;
-  }
-  if (state.form) {
-    if (e.key === "Escape") { e.preventDefault(); state.form = null; render(); }
-    // enter submits from any field; validation lives in saveForm (title / url / name+url).
-    // shift+enter in a textarea still inserts a newline; enter on a button clicks it natively.
-    else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && !(e.shiftKey && e.target.tagName === "TEXTAREA")) {
-      e.preventDefault();
-      saveForm();
-    }
-    return;
-  }
-  if (state.insert) {
-    // fullscreen body editor: every key types into the textarea; esc (or ctrl/⌘+enter) saves & closes
-    if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeInsert(true); }
-    return;
-  }
-  if (state.confirm) {
-    if (e.key === "y") { const c = state.confirm; state.confirm = null; await c.run(); }
-    else if (e.key === "n" || e.key === "Escape") { state.confirm = null; flash("cancelled"); }
-    e.preventDefault(); render(); return;
-  }
+  for (const phase of PHASES) if (phase(e)) return;
   if (!state.data) return;
   // undo/redo on the OS binding (⌘z / ctrl+z; shift or ctrl+y to redo), backed by the
   // note history. in the browsing state; inside an edit box the box owns its keys and
