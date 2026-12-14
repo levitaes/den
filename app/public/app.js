@@ -1,6 +1,6 @@
 // levitaes dashboard — OLED black SPA with keyboard-first navigation.
 // keys: gg G h j k l, counts (3j / 10k), Enter=open, Esc=back,
-//       / search (highlight + jump to first match, n/N cycles matches), : commands, f favorite, a add, e edit note, x delete (y/n confirm)
+//       / search (highlight + jump to first match, n/N cycles matches), : commands, f pin, a add, e edit note, x delete (y/n confirm)
 const VIEW_KEYS = ["links", "tags", "notes", "reading", "archive", "bookmarks"];
 
 const state = {
@@ -43,15 +43,19 @@ function flash(msg) {
 const hay = (it) => ((it.name || it.title || "") + " " + (it.url || "") + " " + (it.description || it.body || "") + " " + (it.tags || "")).toLowerCase();
 const linkTags = (l) => (l.tags || "").split(",").map(t => t.trim().toLowerCase()).filter(Boolean);
 
+// pins ignore ordering: they sit on top of whatever list they're in; the rest keep
+// their natural sort (alphabetical, by time, by expiry). stable, so pinned groups
+// keep the underlying order among themselves.
+const pinnedFirst = (its) => its.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
 function items(view) {
   const d = state.data;
-  if (view === "links") return d.links.filter(l => l.favorite).map(l => ({ kind: "link", ...l }));
-  if (view === "bookmarks") return d.links.filter(l => !l.favorite).map(l => ({ kind: "link", ...l }));
+  if (view === "links") return pinnedFirst(d.links.filter(l => l.favorite).map(l => ({ kind: "link", ...l })));
+  if (view === "bookmarks") return pinnedFirst(d.links.filter(l => !l.favorite).map(l => ({ kind: "link", ...l })));
   if (view === "notes") return d.notes.filter(n => !n.deleted_at).map(n => ({ kind: "note", ...n }));
   if (view === "tags") {
     const all = [...d.links.map(l => ({ kind: "link", ...l })), ...d.notes.map(n => ({ kind: "note", ...n }))];
     const live = (it) => !(it.kind === "note" && it.deleted_at);   // trashed notes exist only in #deleted
-    const pinnedFirst = (its) => its.sort((a, b) => ((b.kind === "note" && b.pinned) ? 1 : 0) - ((a.kind === "note" && a.pinned) ? 1 : 0));
     if (state.tag) {
       // reserved folder: notes without any tag
       if (state.tag.toLowerCase() === "untagged")
@@ -65,16 +69,18 @@ function items(view) {
     }
     const counts = {};
     for (const it of all) { if (!live(it)) continue; for (const t of linkTags(it)) counts[t] = (counts[t] || 0) + 1; }
-    const folders = new Set([...(d.tags || []).map(t => t.toLowerCase()), ...Object.keys(counts)]);
-    const list = [...folders].sort().map(t => ({ kind: "tag", name: t, count: counts[t] || 0 }));
+    const folders = new Set([...(d.tags || []).map(t => (t.name || t).toLowerCase()), ...Object.keys(counts)]);
+    const pinnedFolders = {};
+    for (const t of (d.tags || [])) if (t.pinned) pinnedFolders[(t.name || t).toLowerCase()] = 1;
+    const list = pinnedFirst([...folders].sort().map(t => ({ kind: "tag", name: t, count: counts[t] || 0, pinned: pinnedFolders[t] || 0 })));
     const nUntagged = d.notes.filter(n => linkTags(n).length === 0 && !n.deleted_at).length;
     if (nUntagged) list.push({ kind: "tag", name: "untagged", count: nUntagged, untagged: true });   // bottom, above #deleted
     const nDeleted = d.notes.filter(n => n.deleted_at).length;
     if (nDeleted) list.push({ kind: "tag", name: "deleted", count: nDeleted, deleted: true });       // very bottom
     return list;
   }
-  if (view === "reading") return d.reading.map(r => ({ kind: "read", ...r }));
-  return d.archive.map(r => ({ kind: "read", archived: true, ...r }));
+  if (view === "reading") return pinnedFirst(d.reading.map(r => ({ kind: "read", ...r })));
+  return pinnedFirst(d.archive.map(r => ({ kind: "read", archived: true, ...r })));
 }
 
 function matchIdx(list) {
@@ -134,17 +140,18 @@ function render() {
             desc = it.untagged ? `${it.count} note${it.count === 1 ? "" : "s"} without a tag`
               : it.deleted ? `${it.count} deleted note${it.count === 1 ? "" : "s"}, purge at 30d`
               : `${it.count} link${it.count === 1 ? "" : "s"}`;
+            if (it.pinned) mark = "*";
           } else if (it.kind === "link") {
-            mark = it.favorite ? "★" : " ";
+            mark = it.pinned ? "*" : " ";
             name = it.name; url = it.url; desc = it.description;
           } else if (it.kind === "note") {
-            mark = it.pinned ? "★" : " ";
+            mark = it.pinned ? "*" : " ";
             name = it.title;
             desc = it.deleted_at
               ? `deleted ${Math.max(1, Math.round((Date.now() - it.deleted_at) / 86400000))}d ago, purge at 30d`
               : (it.body || "").split("\n")[0];
           } else {
-            mark = it.archived ? "✕" : "◷";
+            mark = it.pinned ? "*" : (it.archived ? "✕" : "◷");
             name = it.title; url = it.url;
             desc = it.archived
               ? `archived ${Math.round((Date.now() - it.archived_at) / 86400000)}d ago`
@@ -174,9 +181,7 @@ function render() {
   $("s-msg").innerHTML = state.confirm
     ? `${esc(state.confirm.label.replace(/\s*\[y\/n\]$/, ""))} [<span data-key="y">y</span>/<span data-key="n">n</span>]`   // y/n are clickable
     : state.msg;
-  // "f fav" only where favoriting exists: links (links/bookmarks) and notes — not folders, not reading
   const inTrash = state.view === "tags" && (state.tag || "").toLowerCase() === "deleted";
-  const canFav = (state.view === "links" || state.view === "bookmarks" || state.view === "notes" || (state.view === "tags" && !!state.tag)) && !inTrash;
   const cur = state.note || list[state.idx];
   const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
   // status hints are clickable — each span presses its key
@@ -187,7 +192,7 @@ function render() {
         hint("Escape", "esc back"),
         hint("/", "/ search"),
         hint(":", ": cmd"),
-        ...(canFav ? [hint("f", "f fav")] : []),
+        hint("f", "f pin"),
         ...(inTrash && !state.note ? [hint("u", "u restore")] : []),
         ...(canIns ? [hint("i", "i insert")] : []),
         hint("a", "a add"),
@@ -660,19 +665,22 @@ document.addEventListener("keydown", async (e) => {
     case "/": openPrompt("search"); break;
     case ":": openPrompt("cmd"); break;
     case "f": {
+      // universal pin: the same in every view — an entry floats to the top of its own
+      // list and never moves between them. links vs bookmarks membership is fixed at
+      // creation by the tab it was added from.
       const it = state.note || list[state.idx];
-      if (it && it.kind === "link") {
-        it.favorite = it.favorite ? 0 : 1;
-        api(`/api/links/${it.id}/fav`, { method: "POST", body: { favorite: !!it.favorite } }).then(reload);
-        flash(it.favorite ? "★ favorited" : "removed from favorites");
-      } else if (it && it.kind === "note") {
-        // notes favorite = pin: floats to top of notes tab and its tag folder(s)
-        it.pinned = it.pinned ? 0 : 1;
-        flash(it.pinned ? "★ pinned to top" : "unpinned");
-        await api(`/api/notes/${it.id}/pin`, { method: "POST", body: { pinned: !!it.pinned } });
-        await reload();
-        if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
-      }
+      if (!it) break;
+      if (it.kind === "tag" && (it.untagged || it.deleted)) { flash("#" + it.name + " can't be pinned"); break; }
+      it.pinned = it.pinned ? 0 : 1;
+      flash(it.pinned ? "* pinned to top" : "unpinned");
+      const route =
+        it.kind === "link" ? `/api/links/${it.id}/pin` :
+        it.kind === "note" ? `/api/notes/${it.id}/pin` :
+        it.kind === "read" ? (it.archived ? `/api/archive/${it.id}/pin` : `/api/reading/${it.id}/pin`) :
+        `/api/tags/${encodeURIComponent(it.name)}/pin`;
+      await api(route, { method: "POST", body: { pinned: !!it.pinned } });
+      await reload();
+      if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
       break;
     }
     case "u": {

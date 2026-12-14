@@ -16,6 +16,11 @@ const readConfig = () => JSON.parse(readFileSync(join(APP, "config.json"), "utf8
 const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode=WAL;");
 try { db.exec("ALTER TABLE notes ADD COLUMN deleted_at INTEGER"); } catch {}   // trash: soft-deleted notes, purged after 30 days
+// universal pins (f): every collection can pin entries to the top of their list
+try { db.exec("ALTER TABLE links ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}
+try { db.exec("ALTER TABLE reading ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}
+try { db.exec("ALTER TABLE reading_archive ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}
+try { db.exec("ALTER TABLE tags ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}
 db.exec(`
 CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -260,7 +265,7 @@ async function api(req, path) {
     for (const n of notes) n.images = byNote[n.id] || [];
     const reading = db.query("SELECT *, CAST((expires_at - ?) / 86400000 AS INTEGER) AS days_left FROM reading WHERE username=? ORDER BY expires_at ASC").all(now, user);
     const archive = db.query("SELECT * FROM reading_archive WHERE username=? ORDER BY archived_at DESC").all(user);
-    const tags = db.query("SELECT name FROM tags WHERE username=? ORDER BY name COLLATE NOCASE").all(user).map(r => r.name);
+    const tags = db.query("SELECT * FROM tags WHERE username=? ORDER BY name COLLATE NOCASE").all(user).map(r => ({ name: r.name, pinned: r.pinned }));
     return json({ user, session_days: readConfig().session_days || 90, links, notes, reading, archive, tags });
   }
 
@@ -286,10 +291,12 @@ async function api(req, path) {
     return json({ ok: true });
   }
 
-  m = path.match(/^\/api\/links\/(\d+)\/fav$/);
+  // pin a link to the top of its list (links vs bookmarks membership is fixed at
+  // creation by the tab it was added from — f never moves it)
+  m = path.match(/^\/api\/links\/(\d+)\/pin$/);
   if (m && method === "POST") {
     const b = await body();
-    db.query("UPDATE links SET favorite=? WHERE id=? AND username=?").run(b.favorite ? 1 : 0, +m[1], user);
+    db.query("UPDATE links SET pinned=? WHERE id=? AND username=?").run(b.pinned ? 1 : 0, +m[1], user);
     return json({ ok: true });
   }
 
@@ -327,13 +334,36 @@ async function api(req, path) {
     return json({ ok: true });
   }
 
+  // pin reading items and archive items to the top of their lists
+  m = path.match(/^\/api\/(reading|archive)\/(\d+)\/pin$/);
+  if (m && method === "POST") {
+    const b = await body();
+    db.query(`UPDATE ${m[1] === "archive" ? "reading_archive" : "reading"} SET pinned=? WHERE id=? AND username=?`)
+      .run(b.pinned ? 1 : 0, +m[2], user);
+    return json({ ok: true });
+  }
+
+  // pin a tag folder to the top of the tags view (implicit folders become real rows here)
+  m = path.match(/^\/api\/tags\/(.+)\/pin$/);
+  if (m && method === "POST") {
+    const b = await body();
+    const name = decodeURIComponent(m[1]).trim().slice(0, 100);
+    if (!name) return json({ error: "name required" }, 400);
+    db.query("INSERT OR IGNORE INTO tags(username, name, created_at) VALUES(?,?,?)").run(user, name, now);
+    db.query("UPDATE tags SET pinned=? WHERE username=? AND lower(name)=lower(?)").run(b.pinned ? 1 : 0, user, name);
+    return json({ ok: true });
+  }
+
   // rename a folder: retag it in the tags table and rewrite it on every item that carries it
+  m = path.match(/^\/api\/tags\/(.+)$/);   // fresh match: the pin route above owns its own m
   if (m && method === "PUT") {
     const from = decodeURIComponent(m[1]);
     const b = await body();
     const to = String(b.name || "").trim().slice(0, 100);
     if (!to) return json({ error: "name required" }, 400);
+    const oldPin = db.query("SELECT pinned FROM tags WHERE username=? AND lower(name)=lower(?)").get(user, from);
     db.query("INSERT OR IGNORE INTO tags(username,name,created_at) VALUES(?,?,?)").run(user, to, now);
+    if (oldPin && oldPin.pinned) db.query("UPDATE tags SET pinned=1 WHERE username=? AND lower(name)=lower(?)").run(user, to);   // a pinned folder stays pinned through a rename
     db.query("DELETE FROM tags WHERE username=? AND lower(name)=lower(?)").run(user, from);
     for (const tbl of ["links", "notes"]) {
       const rows = db.query(`SELECT id, tags FROM ${tbl} WHERE username=?`).all(user);
