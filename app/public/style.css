@@ -8,6 +8,12 @@
   --line: #1c1c1c;
   --code-bg: #111111;
   --sel-dim: #555555;
+  /* gruvbox expansion defaults: every pre-expansion look (accent headings, fg bold,
+     accent highlight text on no background) for the default :root state */
+  --h1: #af5f00; --h2: #af5f00; --h3: #af5f00; --h4: #af5f00; --h5: #af5f00; --h6: #af5f00;
+  --bold: #e8e8e8;
+  --hl-bg: transparent;
+  --hl-fg: #af5f00;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
@@ -69,9 +75,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 }
 .note-body ul { padding-left: 1.5em; margin: 4px 0; }
 .note-body li { margin: 1px 0; }
-.note-body strong { font-weight: bold; }
+.note-body strong { font-weight: bold; color: var(--bold); }
 .note-body em { font-style: italic; }
-.note-body mark { background: none; color: var(--accent); font-weight: bold; }
+.note-body mark { background: var(--hl-bg); color: var(--hl-fg); font-weight: bold; }
 .note-body code { background: var(--code-bg); border: 1px solid var(--line); padding: 0 4px; }
 .note-body pre { background: var(--code-bg); border: 1px solid var(--line); padding: 10px 12px; margin: 6px 0; overflow-x: auto; white-space: pre; }
 .note-body pre code { border: none; background: none; padding: 0; }
@@ -79,10 +85,14 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .note-body hr { border: none; border-top: 1px solid var(--line); margin: 8px 0; }
 /* heading ladder: # matches the note title (20px), each level 2px smaller,
    smallest headings floor at 16px — 2px above the 14px body text */
-.note-body h1 { color: var(--accent); font-size: 20px; font-weight: bold; margin: 14px 0 4px; }
-.note-body h2 { color: var(--accent); font-size: 18px; font-weight: bold; margin: 12px 0 4px; }
+.note-body h1 { color: var(--h1); font-size: 20px; font-weight: bold; margin: 14px 0 4px; }
+.note-body h2 { color: var(--h2); font-size: 18px; font-weight: bold; margin: 12px 0 4px; }
 .note-body h3, .note-body h4, .note-body h5, .note-body h6 {
-  color: var(--accent); font-size: 16px; font-weight: bold; margin: 10px 0 4px; }
+  font-size: 16px; font-weight: bold; margin: 10px 0 4px; }
+.note-body h3 { color: var(--h3); }
+.note-body h4 { color: var(--h4); }
+.note-body h5 { color: var(--h5); }
+.note-body h6 { color: var(--h6); }
 /* while a line edits, its markdown rendering steps aside: the raw source shows plain */
 .note-body li.ll-editing { list-style: none; }
 .note-body li.ll-editing > input { display: none; }
