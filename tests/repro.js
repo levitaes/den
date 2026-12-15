@@ -9,7 +9,7 @@ const PUB = fs.existsSync(join(__dirname, "../app/public")) ? join(__dirname, ".
 const html = fs.readFileSync(join(PUB, "index.html"), "utf8");
 const parser = fs.readFileSync(join(PUB, "markdownParser.js"), "utf8");
 const livejs = fs.readFileSync(join(PUB, "history.js"), "utf8");
-const appjs = ["core.js", "render.js", "commands.js", "forms.js", "keys.js", "boot.js"]
+const appjs = ["core.js", "render.js", "commands.js", "forms.js", "keys.js", "writer.js", "boot.js"]
   .map(f => fs.readFileSync(join(PUB, f), "utf8")).join("\n");
 
 let data = {
@@ -371,6 +371,135 @@ const pev = (type, props = {}) => {
   check("tag renamed", calls.some(c => c === "PUT /api/tags/dev")
     && tagRows()[0].includes("#dev-renamed"));
   check("the pin survives the rename", tagRows()[0].includes("*"));
+
+  // ---- writer: w from a note opens the side-by-side editor ----
+  key("l"); await sleep(10);                       // tags -> notes
+  key("g"); key("g"); await sleep(10);             // note 8 (note A was purged above)
+  key("Enter"); await sleep(40);
+  key("w"); await sleep(20);
+  const wr = document.getElementById("writer");
+  check("w opens the writer", wr && !wr.hidden);
+  check("the logo says writer, the toolbar is built",
+    wr.querySelector(".w-logo").textContent === "writer"
+    && wr.querySelectorAll("#w-tools button").length === 14);
+  check("reader/export/print/save sit on the right", wr.querySelectorAll("#w-right button").length === 4);
+  check("the editor seeds from the note body", document.getElementById("w-edit").value === "# untagged helper");
+  check("reader on by default: side-by-side", document.getElementById("w-reader").classList.contains("on")
+    && !wr.classList.contains("noreader"));
+
+  const wEdit = document.getElementById("w-edit");
+  wEdit.value = "# untagged helper\n\n- one\n- **two**";
+  wEdit.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await sleep(220);
+  check("the reader renders live through the same md()",
+    document.getElementById("w-view").innerHTML.includes("<strong>two</strong>"));
+
+  wEdit.value = "- one";
+  wEdit.selectionStart = wEdit.selectionEnd = 6;
+  key("Enter"); await sleep(10);
+  check("enter in a list item continues the list", wEdit.value === "- one\n- ");
+  key("Enter"); await sleep(10);
+  check("enter on an empty item exits the list", wEdit.value === "- one\n");
+  wEdit.value = "- a\n- b";
+  wEdit.selectionStart = wEdit.selectionEnd = 6;
+  key("Tab"); await sleep(10);
+  check("tab indents the item, the cursor stays on the word", wEdit.value === "- a\n  - b" && wEdit.selectionStart === 8);
+  key("Tab", { shiftKey: true }); await sleep(10);
+  check("shift+tab outdents again, the cursor too", wEdit.value === "- a\n- b" && wEdit.selectionStart === 6);
+
+  const btn = (a) => wr.querySelector(`#w-tools button[data-a="${a}"]`);
+  wEdit.value = "plain line";
+  wEdit.selectionStart = wEdit.selectionEnd = 0;
+  btn("heading").click(); await sleep(10);
+  check("heading cycles none -> ##", wEdit.value === "## plain line");
+  btn("heading").click(); await sleep(10);
+  check("then ## -> #", wEdit.value === "# plain line");
+  btn("heading").click(); await sleep(10);
+  check("then # -> none", wEdit.value === "plain line");
+  wEdit.value = "some words";
+  wEdit.selectionStart = 5; wEdit.selectionEnd = 10;
+  btn("bold").click(); await sleep(10);
+  check("bold wraps the selection", wEdit.value === "some **words**");
+  wEdit.selectionStart = 7; wEdit.selectionEnd = 12;
+  btn("bold").click(); await sleep(10);
+  check("bold on a wrapped selection unwraps", wEdit.value === "some words");
+  wEdit.value = "task line";
+  wEdit.selectionStart = wEdit.selectionEnd = 0;
+  btn("task").click(); await sleep(10);
+  check("task marks the line", wEdit.value === "- [ ] task line");
+  wEdit.value = "https://example.com";
+  wEdit.selectionStart = 0; wEdit.selectionEnd = 19;
+  btn("link").click(); await sleep(10);
+  check("a selected url becomes the link target", wEdit.value === "[text](https://example.com)");
+  btn("undo").click(); await sleep(10);
+  check("undo steps back to the last tool state", wEdit.value === "- [ ] task line");
+  btn("redo").click(); await sleep(10);
+  check("redo steps forward", wEdit.value === "[text](https://example.com)");
+  wEdit.value = "x";
+  wEdit.selectionStart = wEdit.selectionEnd = 0;
+  btn("block").click(); await sleep(10);
+  check("block drops in a fenced code block, cursor inside it", wEdit.value === "```\n\n```\nx" && wEdit.selectionStart === 4);
+
+  document.getElementById("w-reader").click(); await sleep(10);
+  check("reader off: the editor goes full width", wr.classList.contains("noreader"));
+  document.getElementById("w-reader").click(); await sleep(10);
+  check("reader back on", !wr.classList.contains("noreader"));
+
+  const put8 = () => calls.filter(c => c === "PUT /api/notes/8").length;
+  const beforeSave = put8();
+  document.getElementById("w-save").click(); await sleep(60);
+  check("save puts the buffer into the note",
+    put8() === beforeSave + 1 && data.notes.find(n => n.id === 8).body === "```\n\n```\nx");
+  check("the bottom bar counts words", document.getElementById("w-count").textContent.includes("words"));
+  key("Escape"); await sleep(10);
+  check("esc on a clean buffer closes the writer", document.getElementById("writer").hidden);
+
+  key("w"); await sleep(10);
+  wEdit.value = "unsaved scribbles";
+  wEdit.dispatchEvent(new window.Event("input", { bubbles: true }));
+  key("Escape"); await sleep(10);
+  check("esc on a dirty buffer asks: exit without saving? [y/n]",
+    document.getElementById("w-msg").textContent.includes("exit without saving")
+    && !!document.getElementById("w-msg").querySelector(`span[data-key="y"]`));
+  tap(document.getElementById("w-msg").querySelector(`span[data-key="y"]`)); await sleep(10);
+  check("y exits without saving, the note keeps its body",
+    document.getElementById("writer").hidden && data.notes.find(n => n.id === 8).body === "```\n\n```\nx");
+
+  key("w"); await sleep(10);
+  const beforeCmd = put8();
+  wEdit.value = "cmd s line";
+  wEdit.dispatchEvent(new window.Event("input", { bubbles: true }));
+  key("s", { metaKey: true }); await sleep(60);
+  check("cmd+s saves and stays in the writer",
+    put8() === beforeCmd + 1 && data.notes.find(n => n.id === 8).body === "cmd s line"
+    && !document.getElementById("writer").hidden
+    && document.getElementById("w-msg").textContent === "saved");
+  key("Escape"); await sleep(10);   // clean now: closes
+
+  key("w"); await sleep(10);
+  wEdit.value = "second scribbles";
+  wEdit.dispatchEvent(new window.Event("input", { bubbles: true }));
+  key("Escape"); await sleep(10);
+  key("n"); await sleep(10);
+  check("n keeps you writing", !document.getElementById("writer").hidden
+    && document.getElementById("w-msg").textContent === "");
+  const beforeSecondSave = put8();
+  document.getElementById("w-save").click(); await sleep(60);
+  key("Escape"); await sleep(10);
+  check("save then esc exits clean with the new body",
+    document.getElementById("writer").hidden && put8() === beforeSecondSave + 1
+    && data.notes.find(n => n.id === 8).body === "second scribbles");
+
+  key("w"); await sleep(10);
+  key("j"); key("h"); await sleep(10);   // app keys while the writer is up: nothing may happen
+  check("app keys sleep while the writer is open", !document.getElementById("writer").hidden
+    && document.getElementById("w-edit") === document.activeElement);
+  let printed = false;
+  window.print = () => { printed = true; };
+  document.getElementById("w-print").click(); await sleep(10);
+  check("print prints the reader", printed);
+  check("export button exists", !!document.getElementById("w-export"));
+  key("Escape"); await sleep(10);
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

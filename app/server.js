@@ -12,11 +12,37 @@ const MIME = {
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
 };
 
+// the phone project: a separate folder, mounted at /mobile (compose: ./mobile:/mobile:ro).
+// zero code shared with the desktop app — it only borrows the look. while it is
+// empty, every visit falls through to the one den 404 below.
+const MOBILE_DIR = "/mobile";
+
+// the one 404 of the whole den: black, quiet, orange
+function notFound() {
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>den</title><style>
+  body { background: #000; color: #e8e8e8; font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin: 0; height: 100dvh; display: flex; align-items: center; justify-content: center; }
+  .c { text-align: center; }
+  .l { color: #af5f00; font-weight: bold; letter-spacing: 2px; }
+  .m { color: #6b6b6b; margin-top: 10px; }
+</style></head><body>
+  <div class="c">
+    <div class="l">den</div>
+    <div class="m">this den does not exist</div>
+    <div class="m">(404)</div>
+  </div>
+</body></html>`;
+  return new Response(html, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+}
+
 function staticFile(path) {
   const rel = path === "/" ? "/index.html" : path;
   const file = normalize(join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC) || !existsSync(file) || !statSync(file).isFile())
-    return new Response("not found", { status: 404 });
+    return notFound();
   return new Response(Bun.file(file), {
     headers: {
       "Content-Type": MIME[extname(file)] || "application/octet-stream",
@@ -84,6 +110,18 @@ Bun.serve({
     if (path === "/opensearch.xml")
       return new Response(OPENSEARCH, { headers: { "Content-Type": "application/opensearchdescription+xml", "Cache-Control": "no-cache" } });
     if (path.startsWith("/api/")) return api(req, path);
+    if (path === "/mobile" || path.startsWith("/mobile/")) {
+      const rel = path === "/mobile" || path === "/mobile/" ? "/index.html" : path.slice("/mobile".length);
+      const file = normalize(join(MOBILE_DIR, rel));
+      if (file.startsWith(MOBILE_DIR) && existsSync(file) && statSync(file).isFile())
+        return new Response(Bun.file(file), {
+          headers: {
+            "Content-Type": MIME[extname(file)] || "application/octet-stream",
+            "Cache-Control": "no-cache",   // the app files change on every deploy — always revalidate
+          },
+        });
+      return notFound();   // empty folder: nothing has been built there yet
+    }
     return staticFile(path);
   },
 });

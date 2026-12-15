@@ -1,0 +1,109 @@
+/* mobile.css — the phone den. same visual language as the desktop, its own file. */
+:root {
+  --bg: #000000; --fg: #e8e8e8; --dim: #6b6b6b; --accent: #af5f00;
+  --line: #1c1c1c; --code-bg: #111111;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-touch-callout: none; }
+html, body { background: var(--bg); color: var(--fg); height: 100%; }
+body { font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; height: 100dvh; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
+
+#top { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); flex: none; user-select: none; }
+#top .logo { color: var(--accent); font-weight: bold; letter-spacing: 2px; }
+#top .user { color: var(--dim); font-size: 12px; }
+
+#crumb { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); flex: none; user-select: none; }
+#crumb:empty { display: none; }
+#crumb .bk, #crumb .lnk { background: none; border: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0; }
+#crumb .where { color: var(--fg); }
+#crumb .thash { color: var(--dim); }
+
+#main { flex: 1; overflow-y: auto; position: relative; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+
+/* the default view: tag folders */
+.trow { display: flex; align-items: baseline; gap: 8px; padding: 15px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tmark { color: var(--dim); }
+.tmark.pin { color: var(--accent); }
+.tname { color: var(--fg); font-size: 15px; }
+.tcount { margin-left: auto; color: var(--dim); font-size: 12px; }
+
+/* note rows inside a folder */
+.nrow { padding: 13px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.nhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ntitle { color: var(--fg); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ndate { color: var(--dim); font-size: 12px; flex: none; }
+.nprev { color: var(--dim); font-size: 12px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin { color: var(--accent); }
+.empty { color: var(--dim); padding: 24px 16px; }
+
+/* the note document */
+.ndoc { padding: 16px; }
+.ndoc h2 { font-size: 20px; font-weight: bold; margin-bottom: 12px; }
+.note-body { white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.note-body .toc { border: 1px solid var(--line); padding: 8px 12px; margin: 0 0 12px; }
+.note-body .toc a { display: block; color: var(--dim); text-decoration: none; cursor: pointer; }
+.note-body .toc a:hover { color: var(--fg); }
+.note-body .toc a.t1 { padding-left: 0; }
+.note-body .toc a.t2, .note-body .toc a.t3 { padding-left: 16px; }
+.note-body .toc a.t4, .note-body .toc a.t5, .note-body .toc a.t6 { padding-left: 32px; }
+.note-body h1 { color: var(--accent); font-size: 20px; font-weight: bold; margin: 14px 0 4px; }
+.note-body h2 { color: var(--accent); font-size: 18px; font-weight: bold; margin: 12px 0 4px; }
+.note-body h3, .note-body h4, .note-body h5, .note-body h6 { color: var(--accent); font-size: 16px; font-weight: bold; margin: 10px 0 4px; }
+.note-body ul { padding-left: 1.5em; margin: 4px 0; }
+.note-body ol { padding-left: 2em; margin: 4px 0; }
+.note-body li { margin: 1px 0; }
+.note-body li.task { list-style: none; margin-left: -1.5em; }
+.note-body li.task input { accent-color: var(--accent); margin-right: 4px; }
+.note-body .taskprog { color: var(--dim); font-size: 12px; }
+.note-body strong { font-weight: bold; }
+.note-body em { font-style: italic; }
+.note-body del { text-decoration: line-through 2px var(--accent); color: var(--dim); }
+.note-body mark { background: none; color: var(--accent); font-weight: bold; }
+.note-body code { background: var(--code-bg); border: 1px solid var(--line); padding: 0 4px; }
+.note-body pre { background: var(--code-bg); border: 1px solid var(--line); padding: 10px 12px; margin: 6px 0; overflow-x: auto; white-space: pre; }
+.note-body pre code { border: none; background: none; padding: 0; }
+.note-body blockquote { border-left: 2px solid var(--accent); padding: 2px 10px; margin: 6px 0; color: var(--dim); }
+.note-body hr { border: none; border-top: 1px solid var(--line); margin: 8px 0; }
+.note-body img { max-width: 100%; }
+.note-body a { color: var(--fg); text-decoration: underline dotted var(--dim); }
+.note-body table { border-collapse: collapse; margin: 6px 0; }
+.note-body th, .note-body td { border: 1px solid var(--line); padding: 4px 10px; }
+.note-body th { color: var(--accent); }
+
+/* editor + tag form */
+.fields { padding: 16px; }
+.fields label { color: var(--dim); font-size: 12px; margin: 10px 0 2px; display: block; }
+.fields input, .fields textarea {
+  width: 100%; background: var(--bg); border: 1px solid #2a2a2a; color: var(--fg);
+  font: inherit; padding: 8px; outline: none; user-select: text; -webkit-user-select: text;
+}
+.fields textarea { min-height: 45dvh; resize: vertical; }
+
+/* the add button */
+.fab {
+  position: fixed; right: 16px; bottom: 20px; width: 46px; height: 46px;
+  border: 1px solid var(--accent); color: var(--accent); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; font-size: 22px;
+  background: var(--bg); cursor: pointer;
+}
+
+/* status line: hints and flashes share the bar; flashes go accent */
+#status { border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; padding: 8px 16px; text-align: center; flex: none; user-select: none; }
+#status.on { color: var(--accent); }
+
+/* the long-press sheet */
+#shade { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 40; }
+#sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); z-index: 41; }
+.srow { padding: 15px 20px; border-top: 1px solid var(--line); color: var(--fg); font-size: 14px; cursor: pointer; }
+.srow.first { border-top: none; color: var(--dim); font-size: 12px; padding: 10px 20px; }
+.srow.danger { color: var(--accent); }
+.srow.cancel { color: var(--dim); }
+
+/* login */
+#login { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.card { border: 1px solid #2a2a2a; padding: 18px; width: min(320px, 90vw); }
+.card .l-logo { color: var(--accent); font-weight: bold; letter-spacing: 2px; margin-bottom: 12px; text-align: center; }
+.card label { display: block; color: var(--dim); margin: 8px 0 2px; font-size: 12px; }
+.card input { width: 100%; background: var(--bg); border: 1px solid #2a2a2a; color: var(--fg); font: inherit; padding: 8px; outline: none; user-select: text; -webkit-user-select: text; }
+.card button { margin-top: 12px; width: 100%; background: var(--fg); color: var(--bg); border: none; font: inherit; padding: 8px; cursor: pointer; }
+#l-err { color: var(--accent); font-size: 12px; margin-top: 8px; min-height: 1em; text-align: center; }

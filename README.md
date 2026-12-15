@@ -23,7 +23,13 @@ Everything can be edited or deleted on the fly with shortcuts.
 
 h/l switch tabs,j/k moves selection, enter opens, esc backs out one level (note -> tag -> list), 
 g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), 
-f pins an item in place, a adds, e edits, x deletes (notes go to a #deleted folder for 30 days).
+f pins an item in place, a adds, e edits, w writes (inside a note), x deletes (notes go to a #deleted folder for 30 days).
+
+---
+
+## Writer
+
+press w inside a note: a side by side markdown editor with live preview. toolbar for undo/redo, bold, italic, headings, strike, lists, tasks, quotes, code, tables and links. enter continues a list, tab nests it, cmd+s saves. reader, export, print and save sit on the right. esc asks whether to exit without saving.
 
 ---
 

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>den</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/mobile/mobile.css">
+</head>
+<body>
+
+<div id="login" hidden>
+  <form id="loginform" class="card">
+    <div class="l-logo">den</div>
+    <label>username</label><input id="l-user" autocomplete="username">
+    <label>password</label><input id="l-pass" type="password" autocomplete="current-password">
+    <button>login</button>
+    <div id="l-err"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div id="top"></div>
+  <div id="crumb"></div>
+  <div id="main"></div>
+  <div id="status"></div>
+</div>
+
+<div id="shade" hidden></div>
+<div id="sheet" hidden></div>
+
+<script src="/mobile/markdownParser.js"></script>
+<script src="/mobile/mobile.js"></script>
+</body>
+</html>

@@ -2,6 +2,13 @@
 // touch long-press, no new elements: hold a row (~550ms) to edit it, hold a view tab to
 // add for that view. touch-only (pointerType), cancelled by movement so scrolling is never
 // hijacked; the tap that follows a completed hold is suppressed so only one action fires.
+
+// a touch device belongs in the phone den: /mobile serves the separate mobile
+// project. a coarse pointer covers phones and tablets; maxTouchPoints catches
+// the ipads whose user agent pretends to be a mac.
+if ((typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) || (navigator.maxTouchPoints || 0) > 1)
+  location.replace("/mobile");
+
 let holdTimer = null, holdEl = null, holdFired = false;
 const holdClear = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; holdEl = null; };
 document.addEventListener("pointerdown", (e) => {
