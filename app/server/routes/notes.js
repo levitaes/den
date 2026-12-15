@@ -13,8 +13,8 @@ export const ROUTES = [
     const b = await body();
     if (!b.title) return json({ error: "title required" }, 400);
     ensureTags(user, b.tags);
-    const r = db.query("INSERT INTO notes(username,title,body,tags,pinned,updated_at) VALUES(?,?,?,?,?,?)")
-      .run(user, String(b.title).slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), 0, now);
+    const r = db.query("INSERT INTO notes(username,title,body,tags,pinned,toc,updated_at) VALUES(?,?,?,?,?,?,?)")
+      .run(user, String(b.title).slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), 0, b.toc === false ? 0 : 1, now);
     return json({ ok: true, id: r.lastInsertRowid });
   } },
 
@@ -38,8 +38,8 @@ export const ROUTES = [
     const { req, path, method, user, now, m, body } = c;
     const b = await body();
     ensureTags(user, b.tags);
-    db.query("UPDATE notes SET title=?, body=?, tags=?, updated_at=? WHERE id=? AND username=?")
-      .run(String(b.title || "").slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), now, +m[1], user);
+    db.query("UPDATE notes SET title=?, body=?, tags=?, toc=?, updated_at=? WHERE id=? AND username=?")
+      .run(String(b.title || "").slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), b.toc === false ? 0 : 1, now, +m[1], user);
     return json({ ok: true });
   } },
 

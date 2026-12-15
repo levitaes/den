@@ -23,6 +23,7 @@ function openForm(item) {
     ? `<label>title</label><input id="f-0" value="${esc(item ? item.title : "")}">
        <label>body</label><textarea id="f-1">${esc(item ? item.body : "")}</textarea>
        <label>tags (comma separated)</label><input id="f-3" value="${esc(item ? item.tags : (state.view === "tags" && state.tag && state.tag.toLowerCase() !== "untagged" ? state.tag : ""))}">
+       <label class="chk"><input type="checkbox" id="f-toc"${item && item.toc === 0 ? "" : " checked"}> table of contents</label>
        <label>images</label>
        <div id="f-imgs">${item && item.images ? item.images.map(im => `<span class="fimg" data-id="${im.id}"><img src="/api/img/${im.id}"><button type="button" data-del="${im.id}">✕</button></span>`).join("") : ""}</div>
        <div id="dropzone">drop images or image links here  png/jpg/gif/webp  max 5MB<button type="button" id="f-addimg">+ add image</button></div>
@@ -109,12 +110,13 @@ async function saveForm() {
     if (!title) return flash("title required");
     const body = $("f-1").value;
     const tags = $("f-3") ? $("f-3").value : "";
+    const toc = $("f-toc") ? $("f-toc").checked : true;   // checkbox exists only for notes
     let noteId = f.editId;
     if (f.editId) {
       if (typeof window.histAppend === "function") window.histAppend(f.editId, body);   // undo history
-      await api(`/api/notes/${f.editId}`, { method: "PUT", body: { title, body, tags } });
+      await api(`/api/notes/${f.editId}`, { method: "PUT", body: { title, body, tags, toc } });
     }
-    else { const r = await api("/api/notes", { method: "POST", body: { title, body, tags } }); noteId = r.id; }
+    else { const r = await api("/api/notes", { method: "POST", body: { title, body, tags, toc } }); noteId = r.id; }
     let uploaded = 0;
     for (const file of (f.queue || [])) {
       let r;

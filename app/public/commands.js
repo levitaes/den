@@ -87,16 +87,13 @@ function runCmd(c) {
       const fmt = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + "G" : Math.round(b / 1e6) + "MB";
       $("s-msg").textContent = `cpu ${s.cpu}% | ram ${fmt(s.memUsed)}/${fmt(s.memTotal)} | disk ${fmt(s.diskUsed)}/${fmt(s.diskTotal)}`;
     });
-  } else if (cmd === "table") {
-    // global toggle for the table of contents (on by default; notes with any heading get one)
-    const off = (() => { try { return localStorage.getItem("table") === "off"; } catch { return false; } })();
-    try { localStorage.setItem("table", off ? "on" : "off"); } catch {}
-    flash("table: " + (off ? "on" : "off"));
+  } else if (cmd === "version") {
+    flash("build 2026-12-15-4bf8480+version");
   } else if (cmd === "logout") {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
     // same persistence as :stats — written after the surrounding renders, stays until the next input
-    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :table  :help  :logout   (touch: hold row=edit, hold tab=add)"; });
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :help  :logout   (touch: hold row=edit, hold tab=add)"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }

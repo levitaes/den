@@ -13,8 +13,8 @@ let data = {
   links: Array.from({ length: 25 }, (_, i) =>
     ({ id: i + 1, name: "link " + i, url: "https://example.com/" + i, description: "", favorite: i < 3 ? 1 : 0, tags: "dev", created_at: Date.now() - 3 * 86400000 })),
   notes: [
-    { id: 5, title: "note A", body: "# note A\n# Title\n## Section\n- bullet with https://x.com\n- [ ] task open\n- [x] task done\nafter [Obsidian Help](https://help.obsidian.md)", tags: "dev", pinned: 0, images: [], updated_at: Date.now() - 5 * 3600000 },
-    { id: 8, title: "untagged helper", body: "# untagged helper", tags: "", pinned: 0, images: [], updated_at: Date.now() - 45 * 86400000 },
+    { id: 5, title: "note A", toc: 1, body: "# note A\n# Title\n## Section\n- bullet with https://x.com\n- [ ] task open\n- [x] task done\nafter [Obsidian Help](https://help.obsidian.md)", tags: "dev", pinned: 0, images: [], updated_at: Date.now() - 5 * 3600000 },
+    { id: 8, title: "untagged helper", toc: 1, body: "# untagged helper", tags: "", pinned: 0, images: [], updated_at: Date.now() - 45 * 86400000 },
   ],
   reading: [
     { id: 1, url: "https://example.com/r1", title: "read one", added_at: Date.now() - 2 * 86400000, expires_at: Date.now() + 20 * 86400000, days_left: 20, pinned: 0 },
@@ -34,7 +34,7 @@ window.fetch = async (path, opts = {}) => {
   if (path === "/api/data") return { status: 200, json: async () => JSON.parse(JSON.stringify(data)) };
   if (path === "/api/stats") return { status: 200, json: async () => ({ cpu: 3, memUsed: 400e6, memTotal: 850e6, diskUsed: 5.1e9, diskTotal: 9.6e9 }) };
   const m = path.match(/^\/api\/notes\/(\d+)$/);
-  if (m && opts.method === "PUT") { const b = JSON.parse(opts.body); const n = data.notes.find(n => n.id === +m[1]); if (n) { n.title = b.title; n.body = b.body; n.tags = b.tags; } }
+  if (m && opts.method === "PUT") { const b = JSON.parse(opts.body); const n = data.notes.find(n => n.id === +m[1]); if (n) { n.title = b.title; n.body = b.body; n.tags = b.tags; if (b.toc !== undefined) n.toc = b.toc ? 1 : 0; } }
   if (m && opts.method === "DELETE") {
     const n = data.notes.find(n => n.id === +m[1]);
     if (n && n.deleted_at) data.notes = data.notes.filter(x => x.id !== +m[1]);   // already trashed: purge, final
@@ -114,7 +114,7 @@ const pev = (type, props = {}) => {
   check("task progress shown", document.querySelector("#note .taskprog") !== null
     && document.querySelector("#note .taskprog").textContent === "1/2");
 
-  // ---- :table — on by default, threshold one, restated titles included ----
+  // ---- toc is per-note now: on by default, checkbox in the e form ----
   const tocA = document.querySelector("#note .toc");
   check("toc on by default with all headings incl the restated note name",
     !!tocA && tocA.querySelectorAll("a[data-toc]").length === 3 && tocA.textContent.includes("note A"));
@@ -122,9 +122,22 @@ const pev = (type, props = {}) => {
   await sleep(10);
   check("clicking a toc entry targets its heading", !!document.getElementById("mdh-1"));
   cmd("table"); await sleep(20);
-  check(":table toggles it off", document.querySelector("#note .toc") === null);
-  cmd("table"); await sleep(20);
-  check("and back on", !!document.querySelector("#note .toc"));
+  check(":table is gone — unknown command", document.getElementById("s-msg").textContent.includes("unknown command"));
+  cmd("version"); await sleep(20);
+  check(":version reports the build", document.getElementById("s-msg").textContent.includes("4bf8480"));
+  key("e"); await sleep(10);                                  // open the edit form on note A
+  const tocBox = document.getElementById("f-toc");
+  check("the e form has the toc checkbox, on by default", !!tocBox && tocBox.checked);
+  tocBox.checked = false;
+  key("Enter"); await sleep(60);                              // submit from the title... focus is in form; use the save button path
+  check("unchecking persists toc=0 and hides the toc",
+    data.notes[0].toc === 0 && document.querySelector("#note .toc") === null);
+  key("e"); await sleep(10);
+  check("reopening the form shows it unchecked", !document.getElementById("f-toc").checked);
+  document.getElementById("f-toc").checked = true;
+  document.getElementById("f-save").click(); await sleep(60);
+  check("re-checking restores the toc", data.notes[0].toc === 1 && !!document.querySelector("#note .toc"));
+  key("Escape"); await sleep(10);
   key("Escape"); await sleep(10);
   key("j"); key("Enter"); await sleep(10);      // note 8: a single heading
   const tocB = document.querySelector("#note .toc");

@@ -12,7 +12,7 @@ function render() {
     const imgs = (state.note.images || []).map(im =>
       `<a href="/api/img/${im.id}" target="_blank" rel="noopener"><img class="note-img" src="/api/img/${im.id}" loading="lazy" alt=""></a>`).join("");
     // insert mode: the body becomes an editable textarea in place; title & images stay read-only
-    main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2><div class="note-body">${md(state.note.body)}</div>${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
+    main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2><div class="note-body">${md(state.note.body, state.note.toc !== 0)}</div>${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
     if (window.noteOpen) window.noteOpen(state.note.id, state.note.body);   // undo history: seed on open
     markNoteSel();   // re-apply the j/k selection highlight after a rebuild
     if (window.noteOpen) window.noteOpen(state.note.id, state.note.body);   // live editor: seed undo history

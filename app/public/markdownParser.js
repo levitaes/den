@@ -61,7 +61,7 @@
   const QUOTE = /^\s*>[ \t]?(.*)$/;
   const TASK = /^\[([ xX])\][ \t]+(.*)$/;
 
-  function md(text) {
+  function md(text, showToc) {
     const lines = String(text || "").split("\n");
     let out = "", i = 0, taskIdx = 0;
     const toc = [];   // {lvl, text} — collected for the table of contents; on by default
@@ -161,10 +161,9 @@
       i++;
     }
     closeLists();
-    // table of contents (:table toggle; on by default): any note with at least one heading.
-    // the note's own title never appears unless the body restates it as a heading.
-    const tocOff = (() => { try { return localStorage.getItem("table") === "off"; } catch { return false; } })();
-    if (toc.length >= 1 && !tocOff) {
+    // table of contents: per-note checkbox in the edit form (on by default). any note with
+    // at least one heading gets one; the note's own title never appears unless restated.
+    if (toc.length >= 1 && showToc !== false) {
       const entries = toc.map((t, idx) =>
         `<a data-toc="mdh-${idx}" class="t${t.lvl}">${esc(t.text)}</a>`).join("");
       out = `<div class="toc">${entries}</div>` + out;

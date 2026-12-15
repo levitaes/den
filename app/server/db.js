@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS note_hist(
 
 // migrations: must run after the schema above — a fresh db has no tables to alter yet
 try { db.exec("ALTER TABLE notes ADD COLUMN deleted_at INTEGER"); } catch {}   // trash: soft-deleted notes, purged after 30 days
+try { db.exec("ALTER TABLE notes ADD COLUMN toc INTEGER DEFAULT 1"); } catch {}   // per-note table-of-contents checkbox; on by default
 try { db.exec("ALTER TABLE links ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}    // universal pins (f)
 try { db.exec("ALTER TABLE reading ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}
 try { db.exec("ALTER TABLE reading_archive ADD COLUMN pinned INTEGER DEFAULT 0"); } catch {}

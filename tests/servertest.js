@@ -82,6 +82,10 @@ const up = async () => {
   const noteId = mn.id;
   check("note created", typeof noteId === "number");
   check("note edit", (await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev" } })).status === 200);
+  await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev", toc: false } });
+  d = await j(await req("/api/data", { cookie: sid }));
+  check("note toc checkbox persists (default on, off when unchecked)", d.notes.find(n => n.id === noteId)?.toc === 0);
+  await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev", toc: true } });
   check("note pin", (await req(`/api/notes/${noteId}/pin`, { method: "POST", cookie: sid, bodyv: { pinned: true } })).status === 200);
   check("hist starts empty", (await j(await req(`/api/notes/${noteId}/hist`, { cookie: sid }))).states.length === 0);
   await req(`/api/notes/${noteId}/hist`, { method: "POST", cookie: sid, bodyv: { body: "hello world" } });
