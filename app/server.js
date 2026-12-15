@@ -37,8 +37,30 @@ const OPENSEARCH = `<?xml version="1.0" encoding="UTF-8"?>
   <Url type="text/html" method="get" template="https://levitaes.net/?q={searchTerms}"/>
 </OpenSearchDescription>`;
 
+const escHtml = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// !bangs: the one query that does not redirect — a standalone page listing what is
+// configured. deliberately outside the app: no session, no scripts, just the look.
+function bangsPage(bangs) {
+  const rows = Object.entries(bangs).map(([name, url]) =>
+    `      <div class="b"><span class="n">!${escHtml(name)}</span><span class="t">${escHtml(String(url).replace("%s", "…"))}</span></div>`).join("\n");
+  return new Response(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>bangs</title><style>
+  body { background: #000; color: #e8e8e8; font: 14px/1.7 ui-monospace, Menlo, monospace; margin: 0; padding: 24px; }
+  h1 { font-size: 14px; font-weight: normal; color: #6b6b6b; margin: 0 0 16px; letter-spacing: 2px; }
+  .b { display: flex; gap: 16px; }
+  .n { color: #af5f00; width: 7ch; flex: none; }
+  .t { color: #6b6b6b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style></head><body>
+  <h1>BANGS</h1>
+${rows}
+</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+}
+
 function searchRedirect(u) {
   const q = String(u.searchParams.get("q") || "").trim();
+  if (q.toLowerCase() === "!bangs") return bangsPage(readConfig().bangConfig || {});
   const bangs = readConfig().bangConfig || {};
   let bang = null, rest = q;
   let m = q.match(/^!([A-Za-z0-9_-]+)\s*(.*)$/);                 // leading: !g rust books

@@ -125,6 +125,10 @@ const up = async () => {
   check("trailing bang works", (await bang("rust books !ama")) === "https://www.amazon.de/s?k=rust%20books");
   check("unknown bangs pass to ddg", (await bang("!w berlin")).startsWith("https://duckduckgo.com/?q="));
   check("plain queries go to ddg", (await bang("plain")).startsWith("https://duckduckgo.com/?q=plain"));
+  const bpage = await req("/?q=" + encodeURIComponent("!bangs"));
+  const btext = await bpage.text();
+  check("!bangs lists the configured bangs, no redirect", bpage.status === 200
+    && !bpage.headers.get("location") && btext.includes("!g") && btext.includes("amazon.de"));
   const os = await req("/opensearch.xml");
   check("opensearch xml", os.status === 200 && (await os.text()).includes("<ShortName>"));
   check("stats guarded off non-linux hosts", (await req("/api/stats", { cookie: sid })).status === 501 || (await j(await req("/api/stats", { cookie: sid }))).cpu !== undefined);
