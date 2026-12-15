@@ -2,20 +2,26 @@
 
 **den** is a vim flavored personal dashboard. Quicklinks, notes with tag folders, a reading list with auto archive and a !bang search in one bun process. 
 
+Everything can be edited or deleted on the fly with shortcuts.
+
 ## views
 
-| view | what it is |
+| Tabs | Description |
 | --- | --- |
-| links | the shortlist: favorite links, alphabetical |
+| links | quick access to sites |
+| tags | tag folders are note groups |
+| notes | markdown with images, tasks, auto toc |
+| reading | reading list, auto-archive after 30 days |
+| archive | graveyard for old urls |
 | bookmarks | everything else |
-| tags | folders built from link and note tags; pins float to the top |
-| notes | markdown with images, tasks, a per-note toc, 24h undo |
-| reading | urls with fetched titles, auto-archive after 30 days |
-| archive | where reading goes to retire |
 
 ## keys
 
-j/k move, enter opens, esc backs out one level (note -> folder -> list), g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), f pins an item in place, a adds, e edits, x deletes — notes go to a #deleted folder for 30 days and u restores them. cmd+z undoes note edits for 24h, across reloads too. touch: hold a row to edit it, hold a tab to add for that view.
+j/k move, enter opens, esc backs out one level (note -> tag -> list), g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), f pins an item in place, a adds, e edits, x deletes (notes go to a #deleted folder for 30 days).
+
+## !bangs
+
+set `https://your-domain/?q=%s` as the browser search engine. `!lb knives out` searches a query on a given site, Letterboxd in this case. Unknown bangs and plain queries fall through to duckduckgo, which passes its own native !bangs along. `!bangs` lists existing bangs.
 
 ## self hosting
 
@@ -74,13 +80,3 @@ one caveat: seed_new_users treats "has zero links" as "new". if you switch it on
 | DB_PATH | /data/dashboard.db | the sqlite file |
 | UPLOADS_DIR | /data/uploads | note images |
 | PORT | 3000 | listen port |
-
-## the bang search
-
-set `https://your-domain/?q=%s` as the browser search engine. `!g rust books` and `rust books !g` go to the bang, unknown bangs and plain queries fall through to duckduckgo, which passes its own native !bangs along. `!bangs` lists what is configured and /opensearch.xml handles autodiscovery. bangs are read per request — edit config.json, no restart needed.
-
-## tests
-
-    cd tests && bun install          # jsdom, once
-    cd .. && bun tests/repro.js     # 68 checks — jsdom client suite, mocked api
-    bun tests/servertest.js         # 47 checks — the real server on a temp db
