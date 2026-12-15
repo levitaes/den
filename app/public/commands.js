@@ -101,4 +101,7 @@ function runCmd(c) {
   render();
 }
 
-function setView(v) { state.view = v; state.idx = 0; state.note = null; state.tag = null; state.stack = []; }
+function setView(v) {
+  state.view = v; state.idx = 0; state.note = null; state.tag = null; state.stack = [];
+  history.replaceState(null, "", stateToUrl());
+}

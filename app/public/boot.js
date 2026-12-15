@@ -68,11 +68,13 @@ try {
 } catch {}
 
 // boot: if a session cookie exists we land straight in the app
+window.addEventListener("popstate", applyUrl);   // browser back/forward renders the url's state
+
 api("/api/data").then((d) => {
   state.data = d;
   $("login").hidden = true;
   $("app").hidden = false;
-  render();
+  applyUrl();   // deep links (?v=…&t=…&n=…) land in the exact place; otherwise the default view
 }).catch(() => showLogin());
 
 function showLogin() {

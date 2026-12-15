@@ -101,3 +101,31 @@ const rel = (ts) => {
 
 // note bodies are rendered by markdownParser.js (loaded before this file);
 // md() escapes HTML and linkifies bare URLs — see markdownParser.js for the subset it supports.
+
+// ---- the address bar mirrors app state: ?v=tags&t=dev&n=5 ----
+// drill-downs (note, folder) push — browser Back walks them; plain view switches
+// replace — Back skips tab wandering. pushState/popstate cost nothing: no request,
+// no refetch, just a render on the way back.
+const stateToUrl = () => {
+  const p = new URLSearchParams();
+  if (state.view !== VIEW_KEYS[0]) p.set("v", state.view);
+  if (state.tag) p.set("t", state.tag);
+  if (state.note) p.set("n", state.note.id);
+  const q = p.toString();
+  return location.pathname + (q ? "?" + q : "");
+};
+
+const applyUrl = () => {
+  if (!state.data) return;   // before boot
+  const p = new URLSearchParams(location.search);
+  const v = p.get("v");
+  state.view = VIEW_KEYS.includes(v) ? v : VIEW_KEYS[0];
+  const t = p.get("t");
+  state.tag = state.view === "tags" && t ? t : null;
+  const n = p.get("n") ? state.data.notes.find(x => x.id === +p.get("n")) : null;
+  state.note = n ? { kind: "note", ...n } : null;
+  state.sel = null;
+  state.stack = [];   // the url is authoritative after a browser navigation
+  state.idx = 0;
+  render();
+};

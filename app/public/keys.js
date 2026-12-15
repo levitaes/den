@@ -1,10 +1,13 @@
 // keys.js — global keydown dispatch, navigation (backOneLevel), note-target activation.
+// (the single backOneLevel — a duplicate from the file split once shadowed this one,
+// which is why the url stopped following esc until the dup was found and deleted)
 function backOneLevel() {
   const p = state.stack.pop();
   state.note = null;
   state.sel = null;
   if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
   else state.tag = null;
+  history.replaceState(null, "", stateToUrl());   // the url follows esc, too
 }
 
 function noteEnter() {
@@ -148,10 +151,16 @@ document.addEventListener("keydown", async (e) => {
       if (ms.length) { const prev = [...ms].reverse().find(i => i < state.idx); state.idx = prev === undefined ? ms[ms.length - 1] : prev; }
       state.count = ""; state.gPending = false; break;
     }
-    case "Enter":
+    case "Enter": {
+      if (e.shiftKey && !state.note) {
+        const it = items(state.view)[state.idx];
+        if (it && it.kind === "link") { window.open(it.url, "_blank"); break; }
+        if (it && it.kind === "note") { window.open("/?n=" + it.id, "_blank"); break; }
+      }
       if (state.note && state.sel !== null) noteEnter();   // act on the selected link/checkbox
       else await activate();
       break;
+    }
     case "Escape":
       // walk back one level at a time: note -> tag -> tag list
       if (state.note || state.tag || state.stack.length) {

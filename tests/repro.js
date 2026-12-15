@@ -256,6 +256,28 @@ const pev = (type, props = {}) => {
   check("enter inside the title submits directly", document.getElementById("form").hidden);
   key("Escape"); await sleep(10);       // to the notes list
 
+  // ---- the address bar mirrors app state; browser back walks drill-downs ----
+  check("the view is in the url", window.location.search.includes("v=notes"));   // we are in the notes list
+  key("j"); await sleep(10);                        // select note 8
+  key("Enter"); await sleep(40);                    // open it (a push: Back walks into it)
+  check("opening a note is in the url", window.location.search.includes("n=8"));
+  key("Escape"); await sleep(40);                   // esc exits, the url follows
+  check("esc updates the url too", !window.location.search.includes("n=8"));
+  window.history.pushState(null, "", "/?v=notes&n=8");     // pretend the browser walked back into the note
+  window.dispatchEvent(new window.Event("popstate"));
+  await sleep(10);
+  check("browser back renders the url's state", document.getElementById("s-left").textContent.startsWith("notes")
+    && !!document.getElementById("note"));
+  const openCalls = [];
+  window.open = (u) => { openCalls.push(u); return null; };
+  key("Escape"); await sleep(40);                   // out to the list
+  key("Enter", { shiftKey: true }); await sleep(40);
+  check("shift+enter on the selected note opens it in a new tab", openCalls[0] === "/?n=5");   // idx 0 = note A after the popstate reset
+  key("h"); await sleep(10); key("h"); await sleep(10);   // notes -> tags -> links
+  key("Enter", { shiftKey: true }); await sleep(40);
+  check("shift+enter on a link opens the url in a new tab", openCalls[1] === "https://example.com/0");
+  key("l"); await sleep(10); key("l"); await sleep(10);   // links -> tags -> notes, where the trash tests start
+
   // ---- trash: soft delete -> #deleted folder -> restore -> final purge ----
   const rows = () => [...document.querySelectorAll("#main .row")];
   const rowText = (i) => rows()[i] ? rows()[i].textContent : "";

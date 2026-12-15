@@ -97,21 +97,14 @@ async function activate() {
     state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
     state.note = it;
     state.sel = null;   // fresh note view: no target selected
+    history.pushState(null, "", stateToUrl());
   } else if (it.kind === "tag") {
     state.stack.push({ view: state.view, idx: state.idx, tag: state.tag });
     state.tag = it.name;
     state.idx = 0;
+    history.pushState(null, "", stateToUrl());
   }
   render();
-}
-
-// walk back one level: note -> tag -> tag list (esc, and h/l when inside a note or tag)
-function backOneLevel() {
-  const p = state.stack.pop();
-  state.note = null;
-  state.sel = null;
-  if (p) { state.view = p.view; state.idx = p.idx; state.tag = p.tag ?? null; }
-  else state.tag = null;
 }
 
 const noteTargets = () => [...main.querySelectorAll("#note a:not([data-toc]), #note input[data-task]")];
