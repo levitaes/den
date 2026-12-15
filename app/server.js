@@ -1,4 +1,4 @@
-// levitaes dashboard — Bun entry: static SPA + the api router + the bang search.
+// den — Bun entry: static SPA + the api router + the bang search.
 // Routes live in server/routes/, boot and auth in their own modules.
 import { existsSync, statSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
@@ -31,8 +31,8 @@ function staticFile(path) {
 // to duckduckgo, which passes its own native !bangs through untouched.
 const OPENSEARCH = `<?xml version="1.0" encoding="UTF-8"?>
 <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
-  <ShortName>levitaes</ShortName>
-  <Description>levitaes bang search</Description>
+  <ShortName>den</ShortName>
+  <Description>den bang search</Description>
   <InputEncoding>UTF-8</InputEncoding>
   <Url type="text/html" method="get" template="https://levitaes.net/?q={searchTerms}"/>
 </OpenSearchDescription>`;

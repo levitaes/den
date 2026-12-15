@@ -13,7 +13,7 @@ const appjs = ["core.js", "render.js", "commands.js", "forms.js", "keys.js", "bo
   .map(f => fs.readFileSync(join(PUB, f), "utf8")).join("\n");
 
 let data = {
-  user: "levitaes", session_days: 90,
+  user: "tester", session_days: 90,
   links: Array.from({ length: 25 }, (_, i) =>
     ({ id: i + 1, name: "link " + i, url: "https://example.com/" + i, description: "", favorite: i < 3 ? 1 : 0, tags: "dev", created_at: Date.now() - 3 * 86400000 })),
   notes: [

@@ -166,6 +166,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .card h3 { color: var(--accent); margin-bottom: 12px; font-size: 14px; letter-spacing: 2px; }
 .card label { display: block; color: var(--dim); margin: 8px 0 2px; font-size: 12px; }
 .card label.chk { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 13px; cursor: pointer; }
+.card label.chk input { width: auto; flex: none; }   /* the checkbox stays a checkbox — .card input width:100% would stretch it across the card */
 .card input, .card textarea {
   width: 100%; background: var(--bg); border: 1px solid #2a2a2a; color: var(--fg);
   font: inherit; padding: 6px; outline: none;

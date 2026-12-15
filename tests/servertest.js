@@ -12,7 +12,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 let pass = 0, fail = 0;
 const check = (label, cond) => { console.log((cond ? "PASS" : "FAIL") + "  " + label); cond ? pass++ : fail++; };
 
-const appDir = mkdtempSync(join(os.tmpdir(), "levitaes-server-"));
+const appDir = mkdtempSync(join(os.tmpdir(), "den-server-"));
 const salt = randomBytes(16).toString("hex");
 const hash = scryptSync("test-password", Buffer.from(salt, "hex"), 64).toString("hex");
 mkdirSync(join(appDir, "public"));
