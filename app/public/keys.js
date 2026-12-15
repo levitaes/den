@@ -29,19 +29,13 @@ const promptKey = (e) => {
 const formKey = (e) => {
   if (!state.form) return false;
   if (e.key === "Escape") { e.preventDefault(); state.form = null; render(); }
-  // enter submits from any field; validation lives in saveForm (title / url / name+url).
-  // shift+enter in a textarea still inserts a newline; enter on a button clicks it natively.
-  else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && !(e.shiftKey && e.target.tagName === "TEXTAREA")) {
+  // enter submits from single-line fields (validation lives in saveForm); in textareas
+  // (note body, description) it inserts a newline instead — phones cannot shift+enter,
+  // so enter must never submit there. enter on a button clicks it natively.
+  else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && e.target.tagName !== "TEXTAREA") {
     e.preventDefault();
     saveForm();
   }
-  return true;
-};
-
-const insertKey = (e) => {
-  if (!state.insert) return false;
-  // fullscreen body editor: every key types into the textarea; esc (or ctrl/⌘+enter) saves & closes
-  if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeInsert(true); }
   return true;
 };
 
@@ -53,7 +47,7 @@ const confirmKey = (e) => {
   return true;
 };
 
-const PHASES = [promptKey, formKey, insertKey, confirmKey];
+const PHASES = [promptKey, formKey, confirmKey];
 
 document.addEventListener("keydown", async (e) => {
   for (const phase of PHASES) if (phase(e)) return;
@@ -63,7 +57,7 @@ document.addEventListener("keydown", async (e) => {
   // the browser's native box-undo runs instead
   if ((e.metaKey || e.ctrlKey) && !e.altKey &&
       (e.key.toLowerCase() === "z" || (e.ctrlKey && e.key.toLowerCase() === "y"))) {
-    if (state.note && !state.insert && window.noteUndo) {
+    if (state.note && window.noteUndo) {
       e.preventDefault();
       if (e.shiftKey || (e.ctrlKey && e.key.toLowerCase() === "y")) await window.noteRedo();
       else await window.noteUndo();
@@ -211,10 +205,6 @@ document.addEventListener("keydown", async (e) => {
       } else if (it.kind === "tag") {
         state.confirm = { label: `delete tag #${it.name}? [y/n]`, run: async () => { await api(`/api/tags/${encodeURIComponent(it.name)}`, { method: "DELETE" }); flash("tag deleted"); await reload(); } };
       }
-      break;
-    }
-    case "i": {
-      if (state.note) openInsert(state.note);   // insert only after a note is selected (opened)
       break;
     }
     case "a": openForm(null); break;   // in the tags list: creates a new tag; inside a tag: adds an item auto-tagged

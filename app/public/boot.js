@@ -44,19 +44,6 @@ document.addEventListener("click", (e) => {
 // iOS fires contextmenu mid-hold: suppress while the gesture is active
 document.addEventListener("contextmenu", (e) => { if (holdTimer || holdFired) e.preventDefault(); });
 
-// guard: closing the tab with an unsaved note buffer asks first (the browser shows its own
-// "changes may not be saved" dialog — custom text is no longer allowed in modern browsers).
-// initialBody is the last-saved state in both editors (:w updates it), so this covers
-// the insert editor.
-window.addEventListener("beforeunload", (e) => {
-  if (window.liveCommit) window.liveCommit();   // fluid edits autosave; land what we can on close
-  const ta = $("ins-body");
-  if (state.insert && ta && ta.value !== state.insert.initialBody) {
-    e.preventDefault();
-    e.returnValue = "";
-  }
-});
-
 // clicking a status-bar hint presses its key (same code path as the keyboard)
 for (const id of ["s-right", "s-msg"]) $(id).addEventListener("click", (e) => {
   const s = e.target.closest("span[data-key]");

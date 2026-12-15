@@ -2,16 +2,11 @@
 const fs = require("fs");
 const { JSDOM } = require("jsdom");
 
-const { existsSync } = require("node:fs");
-const { join } = require("node:path");
-// repo layout (tests/ inside the repo) or a flat working copy — whichever holds the app files
-const PUB = [join(__dirname, "../app/public"), join(__dirname, ".."), __dirname]
-  .find(d => existsSync(join(d, "index.html")));
-const html = fs.readFileSync(join(PUB, "index.html"), "utf8");
-const parser = fs.readFileSync(join(PUB, "markdownParser.js"), "utf8");
-const livejs = fs.readFileSync(join(PUB, "liveEditor.js"), "utf8");
+const html = fs.readFileSync("index.html", "utf8");
+const parser = fs.readFileSync("markdownParser.js", "utf8");
+const livejs = fs.readFileSync("history.js", "utf8");
 const appjs = ["core.js", "render.js", "commands.js", "forms.js", "keys.js", "boot.js"]
-  .map(f => fs.readFileSync(join(PUB, f), "utf8")).join("\n");
+  .map(f => fs.readFileSync(f, "utf8")).join("\n");
 
 let data = {
   user: "levitaes", session_days: 90,
@@ -34,14 +29,6 @@ const { window } = dom;
 const { document } = window;
 window.Element.prototype.scrollIntoView = function () {};
 window.Element.prototype.scrollBy = function (o) { this.scrollTop += (o && o.top) || 0; };
-// test-controlled layout: absolute row top of each line span (jsdom has none)
-const rectTop = new WeakMap();
-window.Element.prototype.getBoundingClientRect = function () {
-  if (!this.closest || !this.closest("#note")) return { top: 0, height: 0, bottom: 0 };
-  const sc = document.getElementById("main");
-  const top = (rectTop.get(this) || 0) - (sc ? sc.scrollTop : 0);
-  return { top, height: 24, bottom: top + 24 };
-};
 window.fetch = async (path, opts = {}) => {
   calls.push(`${opts.method || "GET"} ${path}`);
   if (path === "/api/data") return { status: 200, json: async () => JSON.parse(JSON.stringify(data)) };
@@ -238,198 +225,36 @@ const pev = (type, props = {}) => {
   // the row/tab) — consume it here so later tap() tests aren't eaten by the interceptor
   document.body.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 
-  // ---- close-guard: navigate to a note (vim is gone; i is the only full-buffer editor) ----
+  // ---- the only edit path is the e form; cmd+z still guards it ----
   key("l"); key("l"); await sleep(10);   // links -> tags -> notes
   key("Enter"); await sleep(10);         // open note A
-
-  // ---- beforeunload guard: unsaved buffers ask before the tab closes ----
-  const bl = () => { const ev = new window.Event("beforeunload", { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; };
-  key("i"); await sleep(10);   // lazy insert
-  const taB = document.getElementById("ins-body");
-  check("clean buffer does not block closing", !bl());
-  taB.value = taB.value + "\nunsaved line";
-  check("dirty buffer blocks closing", bl());
-  key("Escape"); await sleep(40);   // esc saves it (PUT fires, buffer clean again)
-  check("after esc saves, closing is free again", !bl());
-
-  // ---- live editor: one raw line at a time, obsidian-style (desktop) ----
-  window.__liveFine = true;   // jsdom reports a coarse pointer; force the desktop path
-  key("Escape"); await sleep(10);                 // back to the notes list
-  data.notes[0].body = "# note A\n# Title\n## Section\n- bullet with https://x.com\n- [ ] task open\n- [x] task done\nafter [Obsidian Help](https://help.obsidian.md)\n\n```\ncode a\ncode b\n```\n  - indented child";   // line 7 is empty, 8-11 a code block, 12 a nested bullet
-  key("f"); await sleep(60);                      // pin toggles + reloads: fresh body lands in state.data
-  key("Enter"); await sleep(40);                  // open note A with the markdown body
-  const llSel = (i) => document.querySelector(`#note [data-l="${i}"]`);
-  const llTa = () => document.querySelector("#note .ll-edit");
-  for (let i = 0; i < 8; i++) if (llSel(i)) rectTop.set(llSel(i), i * 24);   // controlled row geometry
-  check("every source line is addressable", document.querySelectorAll("#note .ll[data-l]").length === 12);
-  tap(llSel(4)); await sleep(10);                 // "- [ ] task open"
-  let lta = llTa();
-  check("clicking a line opens its raw source", !!lta && lta.value === "- [ ] task open");
-  const scBefore = noteMain.scrollTop;
-  lta.dispatchEvent(new window.KeyboardEvent("keydown", { key: "j", bubbles: true }));
-  check("typing j stays inside the line (no site scroll)", noteMain.scrollTop === scBefore);
-  lta.value = "- [ ] task edited";
-  lta.dispatchEvent(new window.Event("input", { bubbles: true }));
-  lta.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  check("esc commits: saved, re-rendered, browsing again",
-    !llTa() && llSel(4).textContent === "task edited");
-  tap(llSel(1)); await sleep(10);                 // "# Title"
-  lta = llTa();
-  lta.setSelectionRange(2, 2);                    // caret after "# "
-  lta.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await sleep(40);
-  check("enter splits the line at the caret", !!llTa() && llTa().value === "Title");
-  llTa().setSelectionRange(0, 0);
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
-  await sleep(40);
-  check("backspace at col 0 joins the line above", llTa().value === "# Title" && llSel(2).textContent === "Section");
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  await sleep(40);
-  check("arrow down moves the raw line", llTa().value === "## Section");
-  check("an unedited line survives its commit", llSel(1).textContent === "Title");
-  // edit a line and revert it: the net body is unchanged, but the line must still render
-  tap(llSel(2)); await sleep(10);
-  llTa().value = "## Section changed";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().value = "## Section";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  check("edit-then-revert leaves the line rendered", llSel(2).textContent === "Section");
-  // click away with no edits: same invariant
-  tap(llSel(5)); await sleep(10);
-  tap(document.querySelector("#note h2")); await sleep(40);   // the title isn't a line
-  check("clicking away with no edits keeps both lines rendered",
-    !llTa() && llSel(5).textContent === "task done" && llSel(2).textContent === "Section");
-  // positional clicks: an empty line's row and the blank space right of a line
-  for (let i = 0; i < 8; i++) if (llSel(i)) rectTop.set(llSel(i), i * 24);   // re-set after the re-render
-  noteMain.scrollTop = 0;
-  document.querySelector("#note .note-body").dispatchEvent(
-    new window.MouseEvent("click", { bubbles: true, cancelable: true, clientY: 168 }));   // line 7's row
-  await sleep(10);
-  check("an empty line is selectable by clicking its row", llTa() && llTa().value === "");
-  llTa().value = "   ";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  check("whitespace-only edits save as truly empty lines", data.notes[0].body.split("\n")[7] === "");
-  // the verb paths (arrows, enter) bypass the esc/click sync — same rule must hold there
-  for (let i = 0; i < 13; i++) if (llSel(i)) rectTop.set(llSel(i), i * 24);   // re-seed after the rebuild
-  document.querySelector("#note .note-body").dispatchEvent(
-    new window.MouseEvent("click", { bubbles: true, cancelable: true, clientY: 168 }));
-  await sleep(10);
-  llTa().value = "  ";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  await sleep(40);
-  check("arrowing off a whitespace-only line saves it empty too", data.notes[0].body.split("\n")[7] === "");
-  for (let i = 0; i < 13; i++) if (llSel(i)) rectTop.set(llSel(i), i * 24);   // re-seed after the rebuild
-  document.querySelector("#note .note-body").dispatchEvent(
-    new window.MouseEvent("click", { bubbles: true, cancelable: true, clientY: 77 }));    // right of line 3
-  await sleep(40);
-  check("clicking right of a line selects that line", llTa() && llTa().value === "- bullet with https://x.com");
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  // clicking away saves immediately — nothing pending, so a fast note-exit can't lose it
-  tap(llSel(4)); await sleep(10);
-  llTa().value = "- [ ] click-away save";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  tap(llSel(6)); await sleep(40);                          // commit by clicking another line
-  check("click-away PUTs immediately", data.notes[0].body.includes("click-away save"));
-  key("Escape"); await sleep(10);                          // close line 6
-  key("Escape"); await sleep(10);                          // exit the note right away
-  check("a fast exit after click-away loses nothing", !document.getElementById("note")
-    && data.notes[0].body.includes("click-away save"));
-  key("Enter"); await sleep(40);                           // back into note A
-  // markers stay out of the box; enter continues bullets; the whole fence edits as one
-  tap(llSel(3)); await sleep(10);                          // the bullet line
-  check("the selected bullet shows raw source, rendered plain",
-    llTa().value === "- bullet with https://x.com"
-    && llSel(3).closest("li").classList.contains("ll-editing"));
-  llTa().setSelectionRange(llTa().value.length, llTa().value.length);
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await sleep(40);
-  check("enter in a bullet gives a plain new line, never a marker",
-    llTa().value === "" && !data.notes[0].body.includes("- bullet with https://x.com\n- "));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
-  await sleep(40);
-  check("backspace on an empty bullet removes it",
-    llTa().value === "- bullet with https://x.com"
-    && !data.notes[0].body.includes("- bullet with https://x.com\n- \n"));
-  key("z", { metaKey: true }); await sleep(60);            // cmd+z twice: back to the pre-marker body
-  key("z", { metaKey: true }); await sleep(60);
-  check("cmd+z restores the earlier structure",
-    llSel(4).textContent === "click-away save" && !!llSel(4).closest("li").querySelector("input[data-task]"));
-  // a line that IS just a bare marker: backspace removes the line outright
-  tap(llSel(3)); await sleep(10);
-  llTa().value = "- ";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().setSelectionRange(0, 0);
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
-  await sleep(40);
-  check("backspace on a bare marker removes the line", llTa().value === "## Section"
-    && !data.notes[0].body.includes("- bullet with https://x.com"));
-  key("z", { metaKey: true }); await sleep(60);
-  check("and cmd+z brings it back", llSel(3).textContent === "bullet with https://x.com");
-  tap(llSel(4)); await sleep(10);
-  check("the selected task renders plain too", llTa().value === "- [ ] click-away save"
-    && llSel(4).closest("li").classList.contains("ll-editing"));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  tap(llSel(9)); await sleep(10);                          // a code line: the whole block opens raw
-  check("a code block opens as one whole-fence field",
-    llTa().value === "```\ncode a\ncode b\n```");
-  llTa().value = "```\ncode a\n```";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  check("block edit rewrites the whole fence", data.notes[0].body.includes("```\ncode a\n```")
-    && !data.notes[0].body.includes("code b"));
-  tap(llSel(11)); await sleep(10);                          // the child shifted up one when the block shrank
-  check("an indented bullet edits raw, its own spaces carrying the indent",
-    llTa().value === "  - indented child");
-  llTa().setSelectionRange(llTa().value.length, llTa().value.length);
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await sleep(40);
-  check("enter in an indented line never auto-indents", llTa().value === ""
-    && !data.notes[0].body.includes("  - indented child\n  - "));
-  key("z", { metaKey: true }); await sleep(60);            // undo: back to the single child
-  check("cmd+z cleans the enter up", !data.notes[0].body.includes("  - indented child\n"));
-  tap(llSel(0)); await sleep(10);
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(10);
-  check("esc returns to browsing", !llTa());
-  key("Escape"); await sleep(10);
-  check("the second esc exits the note", !document.getElementById("note"));
-
-  // ---- undo suite: server-backed history, survives leaving and reopening ----
-  histServer[5] = [];                             // clean slate for exact undo assertions
+  histServer[5] = [];                    // clean slate for exact undo assertions
   key("j"); await sleep(10); key("Enter"); await sleep(40);   // note 8 (switches openId)
   key("Escape"); await sleep(10);
-  key("k"); await sleep(10); key("Enter"); await sleep(80);   // back to note A: hist reseeds to the current body
-  const preLine4 = llSel(4).textContent;   // whatever the earlier tests left on this line
-  tap(llSel(4)); await sleep(10);
-  llTa().value = "- [ ] task edited again";
-  llTa().dispatchEvent(new window.Event("input", { bubbles: true }));
-  llTa().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await sleep(40);
-  check("live edit recorded", llSel(4).textContent === "task edited again");
+  key("k"); await sleep(10); key("Enter"); await sleep(60);   // back to note A: hist reseeds
+  key("e"); await sleep(10);
+  check("e opens the edit form", !document.getElementById("form").hidden);
+  const bodyField = document.getElementById("f-1");
+  const preBody = bodyField.value;
+  bodyField.value = preBody + "\nform edit line";
+  key("Enter"); await sleep(60);        // saveForm PUTs, histAppend records
+  check("form edit saved", data.notes[0].body.includes("form edit line"));
   key("z", { metaKey: true }); await sleep(60);
-  check("cmd+z undoes the live edit", llSel(4).textContent === preLine4);
+  check("cmd+z reverts the form edit", data.notes[0].body === preBody);
   key("z", { metaKey: true, shiftKey: true }); await sleep(60);
-  check("cmd+shift+z redoes it", llSel(4).textContent === "task edited again");
-  tap(document.querySelector('#note input[data-task="0"]')); await sleep(80);
-  check("task toggled while browsing", document.querySelector('#note input[data-task="0"]').checked === true);
-  key("z", { metaKey: true }); await sleep(60);
-  check("cmd+z reverts a task toggle too", document.querySelector('#note input[data-task="0"]').checked === false);
-  key("Escape"); await sleep(10);
-  key("j"); await sleep(10); key("Enter"); await sleep(40);   // note 8 (switches openId)
-  key("Escape"); await sleep(10);
-  key("k"); await sleep(10); key("Enter"); await sleep(80);   // reopen note A: history from the server
-  key("z", { metaKey: true }); await sleep(60);
-  check("undo survives leaving and reopening the note", llSel(4).textContent === preLine4);
-  key("Escape"); await sleep(10);                 // to the notes list for the trash tests
+  check("cmd+shift+z redoes it", data.notes[0].body.includes("form edit line"));
+  key("z", { metaKey: true }); await sleep(60);   // leave it clean for the trash tests
+  // enter submits from single-line fields, but in the body textarea it types a newline
+  key("e"); await sleep(10);
+  const putsBefore = calls.filter(c => c === "PUT /api/notes/5").length;
+  document.getElementById("f-1").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await sleep(40);
+  check("enter inside the body inserts a line, never submits",
+    !document.getElementById("form").hidden && calls.filter(c => c === "PUT /api/notes/5").length === putsBefore);
+  document.getElementById("f-0").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await sleep(40);
+  check("enter inside the title submits directly", document.getElementById("form").hidden);
+  key("Escape"); await sleep(10);       // to the notes list
 
   // ---- trash: soft delete -> #deleted folder -> restore -> final purge ----
   const rows = () => [...document.querySelectorAll("#main .row")];

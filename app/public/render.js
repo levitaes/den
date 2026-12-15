@@ -12,12 +12,8 @@ function render() {
     const imgs = (state.note.images || []).map(im =>
       `<a href="/api/img/${im.id}" target="_blank" rel="noopener"><img class="note-img" src="/api/img/${im.id}" loading="lazy" alt=""></a>`).join("");
     // insert mode: the body becomes an editable textarea in place; title & images stay read-only
-    const body = state.insert
-      ? `<textarea id="ins-body" class="note-body" spellcheck="false"></textarea>`
-      : `<div class="note-body">${md(state.note.body)}</div>`;
-    main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2>${body}${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
-    const t = $("ins-body");
-    if (t) { t.value = state.insert.initialBody; t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    main.innerHTML = `<div id="note"><h2>${esc(state.note.title)}</h2><div class="note-body">${md(state.note.body)}</div>${imgs ? `<div class="note-imgs">${imgs}</div>` : ""}</div>`;
+    if (window.noteOpen) window.noteOpen(state.note.id, state.note.body);   // undo history: seed on open
     markNoteSel();   // re-apply the j/k selection highlight after a rebuild
     if (window.noteOpen) window.noteOpen(state.note.id, state.note.body);   // live editor: seed undo history
   } else {
@@ -76,18 +72,14 @@ function render() {
     : state.msg;
   const inTrash = state.view === "tags" && (state.tag || "").toLowerCase() === "deleted";
   const cur = state.note || list[state.idx];
-  const canIns = !!state.note;   // "i insert" only in the note view (after selecting a note)
   // status hints are clickable — each span presses its key
   const hint = (k, label) => `<span data-key="${k}">${label}</span>`;
-  $("s-right").innerHTML = state.insert
-    ? hint("Escape", "esc save & close")
-    : [
+  $("s-right").innerHTML = [
         hint("Escape", "esc back"),
         hint("/", "/ search"),
         hint(":", ": cmd"),
         hint("f", "f pin"),
         ...(inTrash && !state.note ? [hint("u", "u restore")] : []),
-        ...(canIns ? [hint("i", "i insert")] : []),
         hint("a", "a add"),
         hint("e", "e edit"),
         hint("x", "x del"),

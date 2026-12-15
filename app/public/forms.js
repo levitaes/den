@@ -1,25 +1,4 @@
 // forms.js — insert mode, the add/edit form, image queue, form wiring.
-function openInsert(it) {
-  state.insert = { id: it.id, title: it.title, tags: it.tags || "", initialBody: it.body || "" };
-  render();
-}
-
-async function closeInsert(save) {
-  const ins = state.insert;
-  const body = $("ins-body").value;
-  state.insert = null;
-  render();
-  if (save && ins) {
-    const cur = state.data.notes.find(n => n.id === ins.id);
-    if (!cur) return;
-    if (typeof window.histAppend === "function") window.histAppend(ins.id, body);   // undo history
-    await api(`/api/notes/${ins.id}`, { method: "PUT", body: { title: cur.title, body, tags: cur.tags } });
-    await reload();
-    if (state.note) { const upd = state.data.notes.find(n => n.id === state.note.id); if (upd) state.note = { kind: "note", ...upd }; }
-    flash("note saved");
-  }
-}
-
 // ---- add/edit form (a = add, e = edit) ----
 function openForm(item) {
   const kind = item ? item.kind

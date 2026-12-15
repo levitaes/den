@@ -16,7 +16,6 @@ const state = {
   sel: null,           // selected target (link/checkbox) in the note view; null = none
   msg: "",
   form: null,
-  insert: null,        // {id, title, tags, initialBody} while the note body is being edited in place
 };
 
 const $ = (id) => document.getElementById(id);

@@ -66,14 +66,6 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #note > h2 { color: var(--accent); font-size: 20px; margin-bottom: 10px; }   /* direct child only: the title */
 .note-body { white-space: pre-wrap; }
 /* live editor: lines show a caret cursor on hover (desktop), the raw line reads as source */
-@media (pointer: fine) { .note-body .ll { cursor: text; } }
-.note-body .ll-edit {
-  width: 100%; min-height: 0; border: 0; padding: 0; margin: 0; resize: none; overflow: hidden;
-  background: transparent; color: var(--fg);
-  font: inherit; line-height: inherit;   /* exactly as tall as the line it replaces */
-  vertical-align: top;
-  outline: 1px solid var(--line); outline-offset: 2px;
-}
 .note-body ul { padding-left: 1.5em; margin: 4px 0; }
 .note-body li { margin: 1px 0; }
 .note-body strong { font-weight: bold; color: var(--bold); }
