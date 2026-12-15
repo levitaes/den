@@ -37,9 +37,14 @@ export const ROUTES = [
   { method: "PUT", pattern: /^\/api\/notes\/(\d+)$/, handler: async (c) => {
     const { req, path, method, user, now, m, body } = c;
     const b = await body();
+    const row = db.query("SELECT toc FROM notes WHERE id=? AND username=?").get(+m[1], user);
+    if (!row) return json({ error: "note not found" }, 404);
     ensureTags(user, b.tags);
+    // toc changes only when the request carries it — task toggles and undo saves PUT
+    // without toc and must not resurrect a disabled toc
+    const toc = b.toc !== undefined ? (b.toc ? 1 : 0) : row.toc;
     db.query("UPDATE notes SET title=?, body=?, tags=?, toc=?, updated_at=? WHERE id=? AND username=?")
-      .run(String(b.title || "").slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), b.toc === false ? 0 : 1, now, +m[1], user);
+      .run(String(b.title || "").slice(0, 300), String(b.body || "").slice(0, 20000), String(b.tags || "").slice(0, 200), toc, now, +m[1], user);
     return json({ ok: true });
   } },
 

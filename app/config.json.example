@@ -1,0 +1,14 @@
+{
+  "session_days": 90,
+  "users": {
+    "you": {
+      "salt": "hex salt from: bun app/genhash.js yourpassword",
+      "hash": "hex hash from the same command"
+    }
+  },
+  "seed_new_users": false,
+  "bangConfig": {
+    "g": "https://www.google.com/search?q=%s",
+    "ddgr": "https://duckduckgo.com/?q=site%3Areddit.com+%s"
+  }
+}

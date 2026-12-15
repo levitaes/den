@@ -4,7 +4,7 @@ function render() {
   $("views").innerHTML = VIEW_KEYS.map((v, i) =>
     (i === 1 || i === 3 || i === 5 ? `<span class="sep">│</span>` : "") +   // groups: links │ tags notes │ reading archive │ bookmarks
     `<span data-v="${v}" class="${v === state.view ? "on" : ""}">${v}</span>`).join("");
-  document.querySelectorAll("#views span").forEach(s =>
+  document.querySelectorAll("#views span[data-v]").forEach(s =>   // separators (│) have no data-v: unwired, unclickable
     s.onclick = () => { setView(s.dataset.v); render(); });
   $("user").textContent = `${state.data.user} ${state.data.session_days}d`;
 
@@ -91,6 +91,7 @@ function render() {
 async function activate() {
   const it = items(state.view)[state.idx];
   if (!it) return;
+  if (state.note && it.kind === "note" && it.id === state.note.id) return;   // already open: enter must not re-push it
   if (it.kind === "link" || it.kind === "read") {
     location.href = it.url;   // same tab, like a normal link
   } else if (it.kind === "note") {

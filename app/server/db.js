@@ -71,6 +71,7 @@ export function sweep() {
     INSERT INTO reading_archive(username, url, title, added_at, archived_at)
       SELECT username, url, title, added_at, ${now} FROM reading WHERE expires_at <= ${now};
     DELETE FROM reading WHERE expires_at <= ${now};`);
+  db.query("DELETE FROM sessions WHERE expires<=?").run(now);   // expired sessions ride the sweep — the table would grow forever otherwise
 }
 
 // every tag used on a link/note becomes a "folder"

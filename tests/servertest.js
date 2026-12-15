@@ -64,6 +64,19 @@ const up = async () => {
   const data = await j(await req("/api/data", { cookie: sid }));
   check("data for the session user", data && data.user === "tester" && Array.isArray(data.links));
 
+  // ---- expired sessions are pruned by the sweep on any authed request ----
+  if (process.versions.bun) {   // direct db probe — bun:sqlite is only importable under bun
+    const { Database } = require("bun:sqlite");
+    const login2 = await req("/api/login", { method: "POST", bodyv: { username: "tester", password: "test-password" } });
+    const sid2 = (login2.headers.getSetCookie()[0] || "").match(/sid=([a-f0-9]{64})/)?.[1];
+    const sdb = new Database(join(appDir, "db.sqlite"));
+    sdb.run("UPDATE sessions SET expires=1 WHERE token=?", [sid2]);
+    sdb.close();
+    await req("/api/data", { cookie: sid });   // any authed request sweeps
+    const left = new Database(join(appDir, "db.sqlite")).query("SELECT token FROM sessions WHERE token=?").get(sid2);
+    check("expired session rows are swept on the next authed request", !left);   // .get() gives null when no row — falsy check
+  } else console.log("SKIP  expired-session sweep probe (bun:sqlite needs bun)");
+
   // ---- links: create, pin, edit, delete ----
   const mk = await j(await req("/api/links", { method: "POST", cookie: sid, bodyv: { name: "a link", url: "https://example.com", favorite: 1 } }));
   check("link created", mk && typeof mk.id === "number");
@@ -82,9 +95,13 @@ const up = async () => {
   const noteId = mn.id;
   check("note created", typeof noteId === "number");
   check("note edit", (await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev" } })).status === 200);
+  check("note PUT on a missing id is 404", (await req(`/api/notes/999999`, { method: "PUT", cookie: sid, bodyv: { title: "x", body: "", tags: "" } })).status === 404);
   await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev", toc: false } });
   d = await j(await req("/api/data", { cookie: sid }));
   check("note toc checkbox persists (default on, off when unchecked)", d.notes.find(n => n.id === noteId)?.toc === 0);
+  await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev" } });   // no toc — the task-toggle/undo path
+  d = await j(await req("/api/data", { cookie: sid }));
+  check("PUT without toc leaves toc alone (task toggles, undo saves)", d.notes.find(n => n.id === noteId)?.toc === 0);
   await req(`/api/notes/${noteId}`, { method: "PUT", cookie: sid, bodyv: { title: "n1", body: "hello world", tags: "dev", toc: true } });
   check("note pin", (await req(`/api/notes/${noteId}/pin`, { method: "POST", cookie: sid, bodyv: { pinned: true } })).status === 200);
   check("hist starts empty", (await j(await req(`/api/notes/${noteId}/hist`, { cookie: sid }))).states.length === 0);

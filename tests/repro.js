@@ -1,12 +1,16 @@
 // repro.js — compact regression suite (rebuilt 2026-12-12 after the temp-dir wipe)
 const fs = require("fs");
+const { join } = require("path");
 const { JSDOM } = require("jsdom");
 
-const html = fs.readFileSync("index.html", "utf8");
-const parser = fs.readFileSync("markdownParser.js", "utf8");
-const livejs = fs.readFileSync("history.js", "utf8");
+// app files sit in ../app/public in the repo layout, or beside this file (flat copy)
+
+const PUB = fs.existsSync(join(__dirname, "../app/public")) ? join(__dirname, "../app/public") : __dirname;
+const html = fs.readFileSync(join(PUB, "index.html"), "utf8");
+const parser = fs.readFileSync(join(PUB, "markdownParser.js"), "utf8");
+const livejs = fs.readFileSync(join(PUB, "history.js"), "utf8");
 const appjs = ["core.js", "render.js", "commands.js", "forms.js", "keys.js", "boot.js"]
-  .map(f => fs.readFileSync(f, "utf8")).join("\n");
+  .map(f => fs.readFileSync(join(PUB, f), "utf8")).join("\n");
 
 let data = {
   user: "levitaes", session_days: 90,
@@ -111,6 +115,9 @@ const pev = (type, props = {}) => {
   key("Enter"); await sleep(10);                    // inspect note A
   check("note view open with markdown", !!document.getElementById("note")
     && !![...document.querySelectorAll("#note a")].find(a => a.getAttribute("href") === "https://help.obsidian.md"));
+  const hlen = window.history.length;
+  key("Enter"); await sleep(10);   // enter with nothing selected: the open note is not re-pushed
+  check("enter on the open note is a no-op — no duplicate history entry", window.history.length === hlen);
   check("task progress shown", document.querySelector("#note .taskprog") !== null
     && document.querySelector("#note .taskprog").textContent === "1/2");
 
@@ -161,6 +168,7 @@ const pev = (type, props = {}) => {
   check("h inside a tag switches views", document.getElementById("s-left").textContent.startsWith("links"));
   key("l"); await sleep(10);
   check("l switches back to tags", document.getElementById("s-left").textContent.startsWith("tags"));
+  check("clicking a view separator does nothing (unwired)", !document.querySelector("#views .sep").onclick);
 
   // ---- clickable hints, forms, backdrop, esc-to-close ----
   key("l"); await sleep(10);                        // tags -> notes
