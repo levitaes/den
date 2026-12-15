@@ -82,6 +82,7 @@ function render() {
         ...(inTrash && !state.note ? [hint("u", "u restore")] : []),
         hint("a", "a add"),
         hint("e", "e edit"),
+        ...(state.note ? [hint("w", "w writer")] : []),   // w exists only inside a note
         hint("x", "x del"),
       ].join(' <span class="hsep">|</span> ');
   $("prompt").hidden = !state.prompt;

@@ -226,6 +226,9 @@ document.addEventListener("keydown", async (e) => {
       else if (it && (it.kind === "note" || it.kind === "link" || it.kind === "read")) openForm(it);
       break;
     }
+    case "w":
+      if (state.note && typeof writerOpen === "function") writerOpen(state.note);   // the writer exists only inside a note
+      break;
     default: handled = false;
   }
   if (handled) e.preventDefault();

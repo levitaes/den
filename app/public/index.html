@@ -51,6 +51,28 @@
       <div class="hint" id="f-close">esc to close</div>
     </div>
   </div>
+
+  <div id="writer" hidden>
+    <div id="w-top">
+      <span class="w-logo">writer</span>
+      <span id="w-tools"></span>
+      <span id="w-right">
+        <button type="button" id="w-reader" class="on">reader</button>
+        <button type="button" id="w-export">export</button>
+        <button type="button" id="w-print">print</button>
+        <button type="button" id="w-save">save</button>
+      </span>
+    </div>
+    <div id="w-main">
+      <textarea id="w-edit" spellcheck="false" autocomplete="off"></textarea>
+      <div id="w-view" class="note-body"></div>
+    </div>
+    <div id="w-status">
+      <span id="w-left"></span>
+      <span id="w-msg"></span>
+      <span id="w-count"></span>
+    </div>
+  </div>
 </div>
 
 <script src="/markdownParser.js"></script>
@@ -60,6 +82,7 @@
 <script src="/commands.js"></script>
 <script src="/forms.js"></script>
 <script src="/keys.js"></script>
+<script src="/writer.js"></script>
 <script src="/boot.js"></script>
 </body>
 </html>

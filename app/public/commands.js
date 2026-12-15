@@ -93,7 +93,7 @@ function runCmd(c) {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
     // same persistence as :stats — written after the surrounding renders, stays until the next input
-    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :version  :help  :logout"; });
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :version  :help  :logout  |  w writer in a note"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }
