@@ -4,7 +4,9 @@
 
 Everything can be edited or deleted on the fly with shortcuts.
 
-## views
+---
+
+## Tabs
 
 | Tabs | Description |
 | --- | --- |
@@ -15,17 +17,23 @@ Everything can be edited or deleted on the fly with shortcuts.
 | archive | graveyard for old urls |
 | bookmarks | everything else |
 
-## keys
+---
+
+## Keys
 
 j/k move, enter opens, esc backs out one level (note -> tag -> list), g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), f pins an item in place, a adds, e edits, x deletes (notes go to a #deleted folder for 30 days).
+
+---
 
 ## !bangs
 
 set `https://your-domain/?q=%s` as the browser search engine. `!lb knives out` searches a query on a given site, Letterboxd in this case. Unknown bangs and plain queries fall through to duckduckgo, which passes its own native !bangs along. `!bangs` lists existing bangs.
 
-## self hosting
+---
 
-docker with compose. traefik is my reverse proxy — swap the labels for whatever you use.
+## Self hosting
+
+You need docker with compose and a domain pointed at the box. traefik is the reverse proxy here, swap it if you use something else.
 
 1. clone this repo
 2. `cp app/config.json.example app/config.json` and put your login in (next section)
@@ -53,13 +61,17 @@ services:
 
 `docker compose up -d`. the site listens on :3000 inside the container. uploads land in /data/uploads, the db in /data/dashboard.db — back up that volume and you have everything.
 
-## login
+---
+
+## Login
 
 config.json holds usernames plus scrypt hashes of the passwords:
 
     bun app/genhash.js yourpassword
 
 paste the printed { salt, hash } under your username. every user in the file is its own account — all rows are scoped to the logged-in user. sessions last session_days (default 90), the cookie is HttpOnly, Secure, SameSite=Lax, and 10 failed logins lock an account for 5 minutes.
+
+---
 
 ## config.json
 
@@ -70,9 +82,10 @@ paste the printed { salt, hash } under your username. every user in the file is 
 | seed_new_users | seed a fresh user with links from a csv at /seed/internet-entries.csv |
 | bangConfig | !bang shortcuts for the search |
 
-one caveat: seed_new_users treats "has zero links" as "new". if you switch it on and later delete every link, the seed returns on the next request. off means off.
 
-## env vars
+---
+
+## .env vars
 
 | var | default | what it is |
 | --- | --- | --- |
