@@ -93,12 +93,14 @@ function runCmd(c) {
     api("/api/logout", { method: "POST" }).then(() => location.reload());
   } else if (cmd === "help") {
     // same persistence as :stats — written after the surrounding renders, stays until the next input
-    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :help  :logout   (touch: hold row=edit, hold tab=add)"; });
+    Promise.resolve().then(() => { $("s-msg").textContent = ":theme " + Object.keys(THEMES).join("|") + "  :stats  :version  :help  :logout"; });
   } else if (cmd) flash("unknown command: " + cmd);
   render();
 }
 
 function setView(v) {
+  const wasNote = !!state.note;   // leaving a note pushes, so browser Back returns to it
   state.view = v; state.idx = 0; state.note = null; state.tag = null; state.stack = [];
-  history.replaceState(null, "", stateToUrl());
+  if (wasNote) history.pushState(null, "", stateToUrl());
+  else history.replaceState(null, "", stateToUrl());
 }
