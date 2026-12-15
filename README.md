@@ -1,7 +1,6 @@
 # den
 
 **den** is a vim flavored personal dashboard. Quicklinks, notes with tag folders, a reading list with auto archive and a !bang search in one bun process. 
-Sqlite on disk, no build step, no node_modules.
 
 ## views
 
