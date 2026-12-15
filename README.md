@@ -1,8 +1,7 @@
 # den
 
-**den** is my personal dashboard: links, tag folders, notes, a reading list and a bang search in one bun process. sqlite on disk, no build step, no node_modules.
-
-I run it as my browser start page on desktop and phone. It is keyboard driven (vim flavored), but every action also has a tap or a click — no hidden state, no menus.
+**den** is a vim flavored personal dashboard. Quicklinks, notes with tag folders, a reading list with auto archive and a !bang search in one bun process. 
+Sqlite on disk, no build step, no node_modules.
 
 ## views
 
