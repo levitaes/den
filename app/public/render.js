@@ -29,12 +29,11 @@ function render() {
       : list.map((it, i) => {
           let mark = "", name = "", url = "", desc = "";
           if (it.kind === "tag") {
-            mark = "#";
-            name = "#" + it.name;
+            mark = it.pinned ? "*" : " ";
+            name = it.name;
             desc = it.untagged ? `${it.count} note${it.count === 1 ? "" : "s"} without a tag`
               : it.deleted ? `${it.count} deleted note${it.count === 1 ? "" : "s"}, purge at 30d`
               : `${it.count} link${it.count === 1 ? "" : "s"}`;
-            if (it.pinned) mark = "*";
           } else if (it.kind === "link") {
             mark = it.pinned ? "*" : " ";
             name = it.name; url = it.url; desc = it.description;
@@ -56,7 +55,7 @@ function render() {
           return `<div class="row ${i === state.idx ? "sel" : ""}" data-i="${i}">
             <span class="ln">${ln}</span>
             <span class="mark">${mark}</span>
-            <span class="name"${hl}>${esc(name)}</span>
+            <span class="name"${hl}>${it.kind === "tag" ? '<span class="thash">#</span>' : ""}${esc(name)}</span>
             <span class="url">${esc(url)}</span>
             <span class="desc">${esc(desc)}</span>
             <span class="date">${esc(rel(it.created_at || it.updated_at))}</span></div>`;

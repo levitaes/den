@@ -51,6 +51,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 }
 .row .ln { color: var(--dim); width: 4ch; flex: none; text-align: right; user-select: none; }
 .row .mark { color: var(--accent); width: 2ch; flex: none; }
+.row .name .thash { color: var(--dim); }   /* the # on tag folders: structural, not shouting */
 .row .name { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .row .url  { color: var(--dim); flex: none; max-width: 32%; overflow: hidden; text-overflow: ellipsis; }
 .row .desc { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
