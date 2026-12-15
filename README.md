@@ -21,7 +21,9 @@ Everything can be edited or deleted on the fly with shortcuts.
 
 ## Keys
 
-j/k move, enter opens, esc backs out one level (note -> tag -> list), g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), f pins an item in place, a adds, e edits, x deletes (notes go to a #deleted folder for 30 days).
+h/l switch tabs,j/k moves selection, enter opens, esc backs out one level (note -> tag -> list), 
+g/G jump, / filters, : opens commands (`:theme`, `:stats`, `:version`, `:help`, `:logout`), 
+f pins an item in place, a adds, e edits, x deletes (notes go to a #deleted folder for 30 days).
 
 ---
 
@@ -59,7 +61,8 @@ services:
       - "traefik.http.services.den.loadbalancer.server.port=3000"
 ```
 
-`docker compose up -d`. the site listens on :3000 inside the container. uploads land in /data/uploads, the db in /data/dashboard.db — back up that volume and you have everything.
+`docker compose up -d`. the site listens on :3000 inside the container. 
+Uploads land in /data/uploads, the db in /data/dashboard.db
 
 ---
 
@@ -69,7 +72,8 @@ config.json holds usernames plus scrypt hashes of the passwords:
 
     bun app/genhash.js yourpassword
 
-paste the printed { salt, hash } under your username. every user in the file is its own account — all rows are scoped to the logged-in user. sessions last session_days (default 90), the cookie is HttpOnly, Secure, SameSite=Lax, and 10 failed logins lock an account for 5 minutes.
+paste the printed { salt, hash } under your username. 
+Every user in the file is its own account.Sessions last session_days (default 90).
 
 ---
 
